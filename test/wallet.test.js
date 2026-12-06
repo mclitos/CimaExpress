@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TESTNET_PASSPHRASE, createWallet } from '../src/wallet.js';
 
+test('uses the installed Varial SDK when no wallet double is supplied', async () => {
+  await assert.rejects(createWallet().connect(), {
+    message: 'Instalá o desbloqueá Varial para conectar la wallet.',
+  });
+});
+
 const ADDRESS = `G${'A'.repeat(55)}`;
 function walletDouble(overrides = {}) {
   const calls = [];

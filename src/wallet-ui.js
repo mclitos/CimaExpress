@@ -1,4 +1,3 @@
-import { freighterApi } from '@stellar/varial-sdk';
 import { createWallet } from './wallet.js';
 
 function connectWithTimeout(wallet) {
@@ -11,7 +10,7 @@ function connectWithTimeout(wallet) {
   });
 }
 
-export function mountWalletUI(root, wallet = createWallet(freighterApi)) {
+export function mountWalletUI(root, wallet = createWallet()) {
   const button = root.querySelector('button');
   const status = root.querySelector('[role="status"]');
   let connected = null;

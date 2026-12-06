@@ -1,10 +1,10 @@
-import { freighterApi } from '@stellar/varial-sdk';
+import varialSdk from '@stellar/varial-sdk';
 import { StrKey } from '@stellar/stellar-sdk';
 
 export const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 export const TESTNET_RPC_URL = 'https://soroban-testnet.stellar.org';
 
-export function createWallet(sdk = freighterApi, isAddress = StrKey.isValidEd25519PublicKey) {
+export function createWallet(sdk = varialSdk, isAddress = StrKey.isValidEd25519PublicKey) {
   async function checkNetwork() {
     const network = await sdk.getNetworkDetails();
     if (network.error || network.networkPassphrase !== TESTNET_PASSPHRASE) {
