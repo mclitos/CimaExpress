@@ -53,8 +53,16 @@
           <form id="game"><fieldset class="options" aria-labelledby="route-title" aria-describedby="route-hint" id="options"></fieldset><button class="primary" type="submit" disabled>Confirmar ruta</button><div class="status" role="status" aria-live="polite" id="status"></div><button class="reset" type="button" hidden>Reiniciar demo</button></form>
         </section>
       </div>
+      <section class="wallet-card" id="varial" aria-labelledby="wallet-title">
+        <div><p class="micro">Conexión opcional · Stellar Testnet</p><h2 id="wallet-title">Wallet Varial</h2><p>Conectar solo verifica la cuenta y la red. Las jugadas de esta demo nunca solicitan firma ni envían transacciones.</p></div>
+        <div class="wallet-controls"><button class="wallet-connect" type="button">Conectar Varial Testnet</button><p role="status" aria-live="polite">Sin conectar. Demo local disponible; no se mueven fondos.</p></div>
+      </section>
     </main>
     <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-title" aria-describedby="result-summary"><div class="result-band micro">CimaExpress / Ronda <span id="dialog-round">01</span> · simulada</div><div class="result-content"><p class="result-kicker micro" id="result-route"></p><h2 class="result-title" id="result-title"></h2><p class="result-summary" id="result-summary"></p><button type="button" class="primary" id="result-action" autofocus></button></div></dialog>
     <script type="module" src="/src/main.js"></script>
+    <script type="module">
+      import { mountWalletUI } from '/src/wallet-ui.js';
+      mountWalletUI(document.querySelector('#varial'));
+    </script>
   </body>
 </html>

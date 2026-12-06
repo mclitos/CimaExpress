@@ -25,3 +25,4 @@
   24%,to{transform:translate(112px,56px);opacity:0}
 }
 @media(prefers-reduced-motion:reduce){.sky-ambient{animation:none}.sky-pause-control{display:none}}
+.wallet-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.7fr);gap:1rem;align-items:center;margin-top:1rem;padding:1rem;border:1px solid var(--ink);background:var(--paper)}.wallet-card h2{margin:.2rem 0}.wallet-card p{margin:.35rem 0}.wallet-controls .wallet-connect{min-height:44px;padding:.6rem 1rem;border:1px solid var(--ink);background:var(--lime);color:var(--ink);font-weight:800}.wallet-controls [role=status]{font-size:.88rem;overflow-wrap:anywhere}@media(max-width:760px){.wallet-card{grid-template-columns:minmax(0,1fr);padding:.85rem}.wallet-controls .wallet-connect{width:100%}}

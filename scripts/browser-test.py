@@ -193,6 +193,19 @@ class CimaExpressBrowserTest(unittest.TestCase):
         self.page.get_by_role('button', name='Intentar de nuevo').click()
         self.assertFalse(self.page.locator('input[value="B"]').is_disabled())
 
+    def test_varial_connection_is_separate_and_mock_game_remains_simulated(self):
+        self.assertIn('stellar testnet', self.page.locator('#varial').inner_text().lower())
+        self.assertIn('no se mueven fondos', self.page.locator('#varial [role="status"]').inner_text())
+        self.page.get_by_role('button', name='Conectar Varial Testnet').click()
+        self.page.wait_for_function("document.querySelector('#varial [role=status]').textContent !== 'Verificando Varial y la red…'")
+        self.assertIn('Varial', self.page.locator('#varial [role="status"]').inner_text())
+        self.page.get_by_label('Cresta Norte').check()
+        self.page.get_by_role('button', name='Confirmar ruta').click()
+        self.page.get_by_role('heading', name='¡Ganaste!').wait_for()
+        self.assertIn('simulados', self.page.locator('#result-summary').inner_text())
+        self.assertIn('No se movieron fondos', self.page.locator('#result-summary').inner_text())
+        self.assertTrue(self.page.locator('#varial [role="status"]').inner_text())
+
     def test_storage_denial_keeps_demo_usable_and_explains_session_limit(self):
         self.context.close()
         self.context = self.browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
