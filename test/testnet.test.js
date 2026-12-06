@@ -69,7 +69,6 @@ test('serializes concurrent sends so an in-flight action cannot be submitted twi
   const first = client.send({ type: 'start' }, async () => 'account');
   await started;
   const second = assert.rejects(client.send({ type: 'start' }, async () => 'account'), /operación.*curso/i);
-  // Release the first build before awaiting either outcome, even on a regression.
   releaseBuild();
   const [firstResult, secondResult] = await Promise.allSettled([first, second]);
   assert.equal(firstResult.status, 'fulfilled');
@@ -84,4 +83,16 @@ test('confirmed and failed statuses resolve only for the original hash', async (
   const failed = harness({ async submit() { return { status: 'ERROR' }; } });
   await assert.rejects(failed.client.send({ type: 'start' }, async () => 'account'), /rechazó/);
   assert.equal(failed.calls.filter(call => call[0] === 'submit').length, 1);
+});
+
+test('persists pending transaction hash and expiry metadata across adapter reloads', async () => {
+  const data = new Map();
+  const storage = { getItem(key) { return data.get(key) ?? null; }, setItem(key, value) { data.set(key, value); } };
+  const { client } = harness({ storage, now: () => 1000, async submit() { throw new Error('timeout'); } });
+  await assert.rejects(client.send({ type: 'fund' }, 'account'), PendingTransaction);
+  assert.deepEqual(JSON.parse(data.get('cimaexpress:testnet:pending')), { hash: 'tx-hash', expiresAt: 61000 });
+  const second = harness({ storage, now: () => 2000, async getTransaction(hash) { return { status: 'NOT_FOUND', hash }; } });
+  await assert.rejects(second.client.send({ type: 'fund' }, 'account'), error => error instanceof PendingTransaction && error.hash === 'tx-hash');
+  await assert.rejects(second.client.confirm(), error => error instanceof PendingTransaction && error.hash === 'tx-hash');
+  assert.equal(second.calls.some(call => call[0] === 'submit'), false);
 });
