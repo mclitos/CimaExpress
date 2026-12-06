@@ -1,25 +1,69 @@
 # CimaExpress
 
-Campamento 4 Oppia
+Campamento 4 Oppia · Reto de rutas sobre Stellar Testnet.
 
-Demo local y simulada de CimaExpress. Cada partida sortea una de las 30 rondas predefinidas y conserva la misma ronda e intento al recargar. La partida local no conecta wallets para jugar, no firma sus acciones y no mueve fondos; sus importes son solo referencias simuladas y no representan una configuración on-chain. La sección separada «Wallet Varial» permite verificar una conexión y la red Stellar Testnet; no activa firmas ni afecta al juego simulado.
+CimaExpress es un juego corto para hacer en vivo: el sponsor fondea un premio en XLM de prueba, abre una ronda con tres rutas posibles y la persona invitada elige una. Si la ruta elegida llega a la cima dentro de los límites, el premio se paga **en la misma transacción** a su wallet. Si falla, puede volver a intentarlo pagando otra entrada.
 
-## Requisitos
+Todo ocurre en **Stellar Testnet**. Los XLM no tienen valor real.
 
-- Node.js 20.19+ o 22.12+ (compatible con Vite 8)
-- npm 10+
-- Para `npm test`: Python 3, paquete `playwright` de Python y Google Chrome instalado
+## Cómo funciona el dinero
 
-## Desarrollo y comprobaciones
+| Paso | Quién firma | Qué pasa en la cadena |
+|---|---|---|
+| Fondear | Sponsor | Autoriza el gasto al contrato y lo fondea con `approve` + `transfer_from`. El contrato guarda el saldo disponible |
+| Abrir ronda | Sponsor | Reserva el premio de 5 XLM para esa ronda y la deja abierta 30 minutos |
+| Jugar | Jugador invitado | Paga la entrada de 0,5 XLM y el contrato valida la ruta en la misma invocación |
+| Ganar | — | El contrato transfiere el premio de 5 XLM a la wallet del jugador y cierra la ronda |
+| Perder | — | La entrada queda en el fondo y el premio sigue reservado para otro intento |
+| Vencer | Cualquiera | La ronda vencida no acepta jugadas y el premio vuelve al saldo disponible del sponsor |
+
+Reglas fijadas al desplegar: premio de **50 000 000 stroops** (5 XLM) y entrada de **5 000 000 stroops** (0,5 XLM) por intento, sin aumentos ni acumulación. Solo la wallet invitada puede jugar, y solo una vez por firma.
+
+## Contrato desplegado
+
+- **Red:** Stellar Testnet
+- **Contrato:** [`CB5M3VIWWFNV3FDOC6JL6CCGGYOUX34YLR3D4HFSUVOUFJSQCE5EOHGA`](https://stellar.expert/explorer/testnet/contract/CB5M3VIWWFNV3FDOC6JL6CCGGYOUX34YLR3D4HFSUVOUFJSQCE5EOHGA)
+- **Sponsor:** `GDHQANRPHLMO4444YQZC46JY7EM4FDSOU6UICLGWTFCILGBGH2LRUPIW`
+- **Activo:** XLM nativo de Testnet (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`)
+- **Código:** `contract/` en este repositorio
+
+Evidencia de una ronda real: la ronda `1000000` quedó en estado `Won`, con el premio pagado a la wallet ganadora en la misma transacción de la jugada.
+
+## Ejecutar en local
+
+Requisitos: Node.js 22.12 o superior, npm y la extensión Varial con Stellar Testnet.
 
 ```sh
 npm ci
+VITE_CIMA_TESTNET_VERIFIED=true \
+VITE_CIMA_CONTRACT_ID=CB5M3VIWWFNV3FDOC6JL6CCGGYOUX34YLR3D4HFSUVOUFJSQCE5EOHGA \
+VITE_CIMA_SPONSOR=GDHQANRPHLMO4444YQZC46JY7EM4FDSOU6UICLGWTFCILGBGH2LRUPIW \
+VITE_CIMA_PRIZE_STROOPS=50000000 \
+VITE_CIMA_ENTRY_STROOPS=5000000 \
 npm run dev
-npm test
-npm run build
-npm run preview
 ```
 
-Vite muestra la URL local al iniciar `npm run dev`. La demo sortea y conserva una ronda y una sola jugada en este navegador mediante almacenamiento local. **Reiniciar demo** borra el intento y sortea una ronda nueva. Si el navegador bloquea almacenamiento, el juego sigue funcionando en la pestaña actual y avisa que el intento no sobrevivirá a una recarga. No es estado canónico de Testnet.
+Sin esas variables la aplicación no inventa datos: muestra qué configuración falta y no permite operar.
 
-Varial se conecta solo tras pulsar **Conectar Varial Testnet** y únicamente acepta el passphrase Testnet. La conexión no solicita firma. El cliente Testnet/Soroban en `src/contract.js` y `src/round-client.js` requiere configuración de despliegue explícita y verificada, limita el activo al SAC nativo XLM `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`, y expresa importes en stroops. La configuración no contiene un premio predeterminado. Los reads no firman; las primitivas disponibles preparan/simulan lecturas, aprobación acotada, fondeo, apertura y cobro del ganador. La jugada del jugador queda deshabilitada hasta resolver en un cambio separado la entrada XLM por intento y su ABI de contrato. Los envíos explícitos conservan hash y expiración pendientes entre recargas y consultan el mismo hash antes de permitir otro envío. Aún no hay despliegue, llamada RPC real ni envío activado desde la interfaz. Dependencias fijadas: `@stellar/varial-sdk` 7.0.0 y `@stellar/stellar-sdk` 17.4.0.
+Para preparar un despliegue nuevo, `deploy.html` sube el Wasm verificado y crea el contrato pidiendo las firmas en Varial.
+
+## Comprobar
+
+```sh
+npm test        # pruebas de Node y del navegador con dobles locales
+npm run build
+cargo test --locked --offline --manifest-path contract/Cargo.toml
+./contract/scripts/check-parity.js 2>/dev/null || ./contract/scripts/check-catalog-parity.js
+```
+
+Las pruebas del contrato cubren el cobro de la entrada, la devolución cuando la jugada falla, el pago inmediato del premio, el vencimiento y el rechazo de jugadas no autorizadas. Las del navegador usan dobles: no firman ni envían transacciones reales.
+
+## Cómo se juega
+
+El mapa del Chirripó es el tablero. Cada ruta muestra el costo de sus tramos y nada más: los totales y la respuesta correcta permanecen ocultos hasta firmar. Una ruta gana si llega a la cima con **hasta 7 movimientos y hasta 8 de energía**.
+
+Al terminar, la aplicación muestra el resultado solo cuando Stellar lo confirma: si gana, el premio acreditado y el hash; si pierde, el tramo donde se quedó sin margen.
+
+## Estado
+
+Funciona en Testnet con el contrato indicado arriba. Pendiente: página de transparencia con el historial de movimientos enlazado a Stellar Expert.
