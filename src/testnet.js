@@ -79,7 +79,7 @@ export function createTestnetTransactions({ config, build, simulate, sign, submi
   async function prepare(action, account) {
     const tx = await build(action, Object.freeze({ ...config, networkPassphrase: TESTNET_PASSPHRASE }), account);
     const result = await simulate(tx);
-    if (!result?.ok) throw new Error('La simulación de Testnet no fue exitosa; no se solicitó firma.');
+    if (!result?.ok) throw new Error(`La simulación de Testnet no fue exitosa: ${result?.error ?? 'sin detalle del contrato'}. No se solicitó firma.`);
     return result.transaction ?? tx;
   }
 

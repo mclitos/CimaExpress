@@ -88,7 +88,10 @@ export async function prepareNextRound({ client, account, config, button, status
     link.textContent = 'Ver contrato en Stellar Expert';
     status.append(' ', link);
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : String(error);
+    const message = error instanceof Error ? error.message : String(error);
+    status.textContent = /InvalidAction|simulación/i.test(message)
+      ? 'Ya hay una ronda abierta: jugala o esperá a que venza (30 minutos) para abrir otra.'
+      : message;
     showSponsorRecovery({ client, status, now });
   } finally {
     button.disabled = false;
