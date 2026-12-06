@@ -56,15 +56,16 @@ class CimaExpressLiveBrowserTest(unittest.TestCase):
         self.context = self.browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
         initial_round = None if state == 'empty' else {
             'id': 1000000, 'catalog_id': 1, 'invited': ACCOUNT,
-            'deadline': int(time.time()) + (-30 if state == 'expired' else 1800),
+            'deadline': int(time.time()) + (-30 if state == 'expired' else 5 if state == 'soon' else 1800),
             'status': 'Open',
         }
         script = f'''window.__round = {json.dumps(initial_round)};
+          window.__findOpenCalls = 0;
           window.__available = 0n; window.__calls = []; window.__failSubmit = {str(fail_submit).lower()}; window.__deferSubmit = {str(defer_submit).lower()};
           window.__pending = {str(pending_recovery).lower()} ? {{"hash":"recovery-hash","expiresAt":Date.now()+60000,"contractId":{json.dumps('contract-old' if stale_pending else CONFIG['contractId'])},"method":"approve","stale":{str(stale_pending).lower()}}} : null;
           window.__recoveryChecks = 0;
           window.__CIMA_TEST_DOUBLES__ = {{ config: {json.dumps(CONFIG)}, wallet: {{ connect: async () => ({{ address: {json.dumps(ACCOUNT)} }}) }},
-          client: {{ round: async () => window.__round, findOpenRound: async () => window.__round,
+          client: {{ round: async () => window.__round, findOpenRound: async () => {{ window.__findOpenCalls++; return window.__round && ['Open', 'Lost'].includes(window.__round.status) ? window.__round : null; }},
             balance: async () => ({{ available: window.__available, token_balance: window.__available }}),
             pending: () => window.__pending,
             checkPending: async () => {{ window.__recoveryChecks++; window.__pending = null; return {{ status: 'confirmed', hash: 'recovery-hash' }}; }},
@@ -181,6 +182,34 @@ class CimaExpressLiveBrowserTest(unittest.TestCase):
         self.assertEqual(self.page.locator('#status').inner_text(), 'La ronda venció.')
         self.assertEqual(self.page.locator('.option').count(), 0)
         self.assertFalse(self.page.get_by_role('button', name='Jugar otra vez').count())
+
+    def test_open_round_disables_sponsor_button_with_round_label_on_connect(self):
+        self.open_app(); self.connect()
+        button = self.page.get_by_role('button', name='Ronda abierta · ID 1000000')
+        self.assertTrue(button.is_disabled())
+        self.assertIn('Podés seguir jugando esta ronda o esperar a que termine.', self.page.locator('#sponsor-status').inner_text())
+        button.click(force=True)
+        self.assertEqual(self.page.evaluate('window.__calls'), [])
+
+    def test_no_open_round_leaves_sponsor_button_enabled(self):
+        self.open_app('empty'); self.connect()
+        self.assertTrue(self.page.get_by_role('button', name='Preparar la próxima ronda').is_enabled())
+
+    def test_sponsor_button_reenables_after_win(self):
+        self.open_app(); self.connect()
+        self.page.get_by_label('Cresta Norte').check()
+        self.page.get_by_role('button', name='Confirmar ruta').click()
+        self.page.get_by_role('dialog', name='¡Ganaste!').wait_for()
+        button = self.page.get_by_role('button', name='Preparar la próxima ronda')
+        button.wait_for()
+        self.assertTrue(button.is_enabled())
+
+    def test_sponsor_button_reenables_after_expiry(self):
+        self.open_app('soon'); self.connect()
+        self.assertTrue(self.page.get_by_role('button', name='Ronda abierta · ID 1000000').is_disabled())
+        button = self.page.get_by_role('button', name='Preparar la próxima ronda')
+        button.wait_for(timeout=10000)
+        self.assertTrue(button.is_enabled())
 
     def test_sponsor_single_action_bulk_funds_and_opens_a_drawn_round(self):
         self.open_app('empty'); self.connect()

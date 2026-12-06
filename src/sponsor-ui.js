@@ -79,7 +79,6 @@ export async function prepareNextRound({ client, account, config, button, status
     const round = await client.findOpenRound(account);
     const id = round?.id ?? opened?.roundId ?? '—';
     const updated = await client.balance(account);
-    onPrepared({ catalogId, id, balance: updated, config });
     status.textContent = `Ronda de catálogo ${catalogId} abierta · ID ${id} · saldo disponible ${formatXlm(updated?.available ?? 0)} XLM · saldo del contrato ${formatXlm(updated?.token_balance ?? 0)} XLM.`;
     const link = document.createElement('a');
     link.href = `https://stellar.expert/explorer/testnet/contract/${config.contractId}`;
@@ -94,7 +93,7 @@ export async function prepareNextRound({ client, account, config, button, status
       : message;
     showSponsorRecovery({ client, status, now });
   } finally {
-    button.disabled = false;
+    await onPrepared?.();
   }
 }
 

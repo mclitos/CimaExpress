@@ -54,7 +54,38 @@ let round = null;
 let routes = [];
 let selected = -1;
 let busy = false;
+let sponsorExpiryTimer = null;
+const sponsorButtonLabel = 'Preparar la próxima ronda';
+const sponsorOpenRoundHint = 'Podés seguir jugando esta ronda o esperar a que termine.';
 const roundStatus = value => Array.isArray(value) ? value[0] : typeof value === 'string' ? value : Object.keys(value ?? {})[0];
+
+async function refreshSponsorRoundState() {
+  if (sponsorExpiryTimer !== null) clearTimeout(sponsorExpiryTimer);
+  sponsorExpiryTimer = null;
+  try {
+    const open = await client.findOpenRound(account);
+    const active = open && ['Open', 'Lost'].includes(roundStatus(open.status)) && Number(open.deadline) > Math.floor(Date.now() / 1000);
+    if (active) {
+      sponsorButton.textContent = `Ronda abierta · ID ${open.id}`;
+      sponsorButton.disabled = true;
+      if (!sponsorStatus.textContent.includes(sponsorOpenRoundHint)) {
+        if (sponsorStatus.textContent) sponsorStatus.append(document.createTextNode(` ${sponsorOpenRoundHint}`));
+        else sponsorStatus.textContent = sponsorOpenRoundHint;
+      }
+      sponsorExpiryTimer = setTimeout(refreshSponsorRoundState, Math.max(0, Number(open.deadline) * 1000 - Date.now() + 50));
+    } else {
+      sponsorButton.textContent = sponsorButtonLabel;
+      sponsorButton.disabled = false;
+      for (const node of sponsorStatus.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) node.textContent = node.textContent.replace(sponsorOpenRoundHint, '').trim();
+      }
+    }
+  } catch (error) {
+    sponsorButton.textContent = sponsorButtonLabel;
+    sponsorButton.disabled = false;
+    sponsorStatus.textContent = `No se pudo consultar la ronda abierta: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
 
 function showFailure(error, target = status) {
   target.textContent = error instanceof Error ? error.message : String(error);
@@ -192,6 +223,7 @@ async function sendAttempt() {
     const outcome = roundStatus(round.status);
     if (!['Won', 'won', 'Lost', 'loss'].includes(outcome)) throw new Error('El resultado confirmado de la ronda todavía no está disponible.');
     const won = ['Won', 'won'].includes(outcome);
+    await refreshSponsorRoundState();
     const route = routes[selected];
     const loss = resolveRoute(route);
     status.textContent = '';
@@ -221,6 +253,7 @@ connect.addEventListener('click', async () => {
     if (account === config.sponsor) {
       sponsorButton.hidden = false;
       showSponsorRecovery({ client, status: sponsorStatus });
+      await refreshSponsorRoundState();
     }
     await loadRound();
   } catch (error) {
@@ -233,5 +266,8 @@ connect.addEventListener('click', async () => {
 
 sponsorButton.addEventListener('click', () => prepareNextRound({
   client, account, config, button: sponsorButton, status: sponsorStatus,
-  onPrepared: () => loadRound(),
+  onPrepared: async () => {
+    await refreshSponsorRoundState();
+    await loadRound();
+  },
 }));
