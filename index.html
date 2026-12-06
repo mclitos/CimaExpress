@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#eef6ff" />
+    <meta name="description" content="Una ronda simulada de CimaExpress: tres senderos, un intento." />
+    <title>CimaExpress · Una ruta a la cima</title>
+  </head>
+  <body>
+    <main class="frame">
+      <header class="mast"><span class="logo">Cima<b>Express</b></span><span class="micro">Campamento 04 · Oppia<br />Demo local / Ronda <span id="mast-round">01</span></span></header>
+      <div class="headline"><div><p class="micro">Costa Rica / Cerro Chirripó</p><h1>Una ruta a la cima.</h1></div><p class="intro">Tres senderos. Un intento. ¿Cuál te lleva hasta la bandera?</p></div>
+      <div class="metrics" aria-label="Límites y premio del reto"><span class="metric"><strong>7</strong> movimientos</span><span class="metric"><strong>8</strong> de energía</span><span class="metric prize"><strong>10 USDC</strong> Testnet · simulado</span></div>
+      <div class="board">
+        <figure class="map">
+          <svg viewBox="0 0 720 410" role="img" aria-label="Mapa ilustrado del Chirripó con los senderos A, B y C desde la base hasta la cima">
+            <defs>
+              <linearGradient id="face" x2="0" y2="1"><stop stop-color="var(--sky)" stop-opacity=".6"/><stop offset="1" stop-color="var(--ink)"/></linearGradient>
+              <linearGradient id="night-sky" x2="0" y2="1"><stop stop-color="var(--ink)"/><stop offset="1" stop-color="var(--forest)"/></linearGradient>
+              <linearGradient id="dawn-sky" x2=".2" y2="1"><stop stop-color="var(--ink)"/><stop offset=".53" stop-color="var(--sky)"/><stop offset="1" stop-color="var(--sun)"/></linearGradient>
+              <radialGradient id="sun-halo"><stop stop-color="var(--sun)" stop-opacity=".66"/><stop offset="1" stop-color="var(--sun)" stop-opacity="0"/></radialGradient>
+              <linearGradient id="meteor-tail" gradientUnits="userSpaceOnUse" x1="172" y1="22" x2="216" y2="47"><stop stop-color="var(--sky)" stop-opacity="0"/><stop offset="1" stop-color="var(--sky)"/></linearGradient>
+              <path id="ridge" d="M0 365 87 320 159 254 205 242 254 167 297 154 326 110 370 62 414 105 449 119 511 208 572 231 626 310 720 359V410H0Z"/>
+            </defs>
+            <rect width="720" height="410" fill="url(#night-sky)"/><rect id="dawn" width="720" height="410" fill="url(#dawn-sky)" opacity="0"/>
+            <g id="stars" opacity=".7" fill="var(--sky)">
+              <circle cx="96" cy="58" r="2"/><circle cx="137" cy="113" r="1.3"/><circle cx="174" cy="47" r="1.1"/><circle cx="216" cy="102" r="1.6"/><circle cx="262" cy="53" r="1.2"/><circle cx="571" cy="45" r="1.4"/><circle cx="633" cy="77" r="2"/><circle cx="655" cy="128" r="1.5"/>
+            </g>
+            <g class="sky-ambient sky-meteor" aria-hidden="true" fill="var(--sky)"><path d="M172 22 216 47" fill="none" stroke="url(#meteor-tail)" stroke-width="1.6"/><circle cx="216" cy="47" r="1.6"/></g>
+            <g class="sky-ambient sky-birds" aria-hidden="true" fill="none" stroke="var(--sky)" stroke-width="2" stroke-linecap="round">
+              <path d="M494 74q5-4 10 1 2-6 8-6m11 15q4-2 7 2 2-4 6-4m1-20q3-2 7 1 2-4 6-4"/>
+            </g>
+            <g class="sky-ambient sky-wind" aria-hidden="true" fill="none" stroke="var(--sky)" stroke-width="1.2" stroke-linecap="round">
+              <path d="M36 189q35-8 73-3t71-2m-110 15q28-5 53-1m443-47q27-7 52-2t55-2m-84 13q20-3 39 0"/>
+            </g>
+            <g id="moon" transform="translate(282 176)"><path d="M7-30A31 31 0 1 0 23 21A27 27 0 0 1 7-30Z" fill="var(--sky)"/></g>
+            <g id="sun" transform="translate(528 205)" opacity="0"><circle r="74" fill="url(#sun-halo)"/><circle r="31" fill="var(--sun)"/></g>
+            <path d="M0 274 105 218 151 237 237 170 284 200 344 149 430 205 477 184 573 219 631 190 720 248V410H0Z" fill="var(--forest)"/><use href="#ridge" fill="var(--ink)"/><use href="#ridge" fill="url(#face)"/>
+            <path d="m370 62 44 43 35 14 62 89 61 23 54 79 94 49v51H524l-61-122-10-69-48-80-33-36-31 13Z" fill="var(--forest)" opacity=".72"/>
+            <g fill="none" stroke="var(--sky)" stroke-opacity=".33"><path d="M7 390Q94 372 136 318T259 263Q317 242 342 182T471 183Q513 206 561 273T713 380"/><path d="M22 371Q93 349 129 301T247 247Q302 224 332 169T475 164Q531 208 584 282T704 356"/><path d="M45 344Q119 309 146 274T245 229Q285 210 314 155T465 147Q516 177 585 252T674 319"/><path d="M71 321Q140 277 165 248T245 210Q279 193 309 146T451 130Q498 158 550 225T634 291"/><path d="M122 280Q178 235 224 221Q278 205 307 137T431 118Q488 145 525 201"/><path d="M193 240Q253 219 277 172T333 112Q357 95 371 79T421 107"/><path d="M56 405Q157 364 233 332T381 315Q470 319 509 353T652 403"/><path d="M138 405Q229 355 376 339T553 380Q589 405 645 409"/></g>
+            <path class="fog" d="M0 235Q180 190 350 235T720 237V337Q545 304 368 344T0 328Z" fill="var(--sky)"/><g id="trails" class="routes"></g>
+            <circle cx="354" cy="365" r="6" fill="var(--paper)" stroke="var(--ink)" stroke-width="2"/><text x="354" y="391" text-anchor="middle" font-size="13">CAMPAMENTO BASE</text><circle cx="370" cy="62" r="5" fill="var(--paper)" stroke="var(--ink)" stroke-width="2"/><text x="370" y="39" text-anchor="middle" font-size="13">CUMBRE</text><circle id="runner" class="runner" r="8" cx="354" cy="365"/><path id="flag" class="flag" d="M366 63V43L390 46 385 51 390 55 366 52" stroke="var(--ink)" stroke-width="2" fill="var(--sun)"/>
+          </svg>
+          <figcaption>
+            <span class="micro">Mapa del reto / <span id="map-round">01</span></span>
+            <span class="micro mapkey">Esquema ilustrado · no es un mapa de senderismo</span>
+            <label class="sky-pause-control"><input class="sky-pause" type="checkbox">Pausar animaciones del cielo</label>
+          </figcaption>
+        </figure>
+        <section class="panel" aria-labelledby="route-title">
+          <p class="micro"><span id="panel-round">01</span> / Elegí tu sendero</p><h2 id="route-title">¿Por dónde subís?</h2><p class="hint" id="route-hint">Cada número es la energía de un tramo. Cada tramo cuenta como un movimiento.</p>
+          <form id="game"><fieldset class="options" aria-labelledby="route-title" aria-describedby="route-hint" id="options"></fieldset><button class="primary" type="submit" disabled>Confirmar ruta</button><div class="status" role="status" aria-live="polite" id="status"></div><button class="reset" type="button" hidden>Reiniciar demo</button></form>
+        </section>
+      </div>
+      <section class="wallet-card" id="varial" aria-labelledby="wallet-title">
+        <div><p class="micro">Conexión opcional · Stellar Testnet</p><h2 id="wallet-title">Wallet Varial</h2><p>Conectar solo verifica la cuenta y la red. Las jugadas de esta demo nunca solicitan firma ni envían transacciones.</p></div>
+        <div class="wallet-controls"><button class="wallet-connect" type="button">Conectar Varial Testnet</button><p role="status" aria-live="polite">Sin conectar. Demo local disponible; no se mueven fondos.</p></div>
+      </section>
+    </main>
+    <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-title" aria-describedby="result-summary"><div class="result-band micro">CimaExpress / Ronda <span id="dialog-round">01</span> · simulada</div><div class="result-content"><p class="result-kicker micro" id="result-route"></p><h2 class="result-title" id="result-title"></h2><p class="result-summary" id="result-summary"></p><button type="button" class="primary" id="result-action" autofocus></button></div></dialog>
+    <script type="module" src="/src/main.js"></script>
+    <script type="module">
+      import { mountWalletUI } from '/src/wallet-ui.js';
+      mountWalletUI(document.querySelector('#varial'));
+    </script>
+  </body>
+</html>

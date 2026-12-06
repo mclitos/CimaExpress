@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TESTNET_PASSPHRASE, TESTNET_RPC_URL } from '../src/wallet.js';
+import { createTestnetTransactions, PendingTransaction } from '../src/testnet.js';
+
+function harness(overrides = {}) {
+  const calls = [];
+  const dependencies = {
+    config: { networkPassphrase: TESTNET_PASSPHRASE, rpcUrl: TESTNET_RPC_URL },
+    async build() { return { xdr: 'unsigned', hash: 'tx-hash' }; },
+    async simulate() { return { ok: true }; },
+    async sign() { return { hash: 'tx-hash', signed: true }; },
+    async submit() { return { status: 'PENDING', hash: 'tx-hash' }; },
+    async getTransaction(hash) { return { status: 'SUCCESS', hash }; },
+    ...overrides,
+  };
+  for (const name of ['build', 'simulate', 'sign', 'submit', 'getTransaction']) {
+    const fn = dependencies[name];
+    dependencies[name] = async (...args) => { calls.push([name, ...args]); return fn(...args); };
+  }
+  return { client: createTestnetTransactions(dependencies), calls };
+}
+
+test('builds and simulates under trusted Testnet configuration; signing happens only on explicit send', async () => {
+  const { client, calls } = harness();
+  const prepared = await client.simulate({ type: 'start', args: [] });
+  assert.equal(prepared.hash, 'tx-hash');
+  assert.deepEqual(calls.map(call => call[0]), ['build', 'simulate']);
+  assert.equal(calls[0][2].networkPassphrase, TESTNET_PASSPHRASE);
+  assert.deepEqual((await client.send({ type: 'start', args: [] }, async () => 'account')).status, 'confirmed');
+  assert.deepEqual(calls.map(call => call[0]), ['build', 'simulate', 'build', 'simulate', 'sign', 'submit', 'getTransaction']);
+});
+
+test('rejects non-Testnet config and failed simulation before requesting a signature or submitting', async () => {
+  assert.throws(() => harness({ config: { networkPassphrase: 'unknown', rpcUrl: TESTNET_RPC_URL } }), /Testnet/);
+  let signs = 0;
+  const failed = harness({ async simulate() { return { ok: false }; } });
+  await assert.rejects(failed.client.send({ type: 'start' }, async () => { signs++; }), /simulación/);
+  assert.equal(signs, 0);
+  assert.equal(failed.calls.some(call => call[0] === 'submit'), false);
+});
+
+test('rejects signed output for a different transaction without submitting', async () => {
+  const { client, calls } = harness({ async sign() { return { hash: 'different-hash' }; } });
+  await assert.rejects(client.send({ type: 'advance' }, async () => 'account'), /transacción preparada/);
+  assert.equal(calls.some(call => call[0] === 'submit'), false);
+});
+
+test('ambiguous submission preserves hash and requires confirmation before any retry', async () => {
+  const { client, calls } = harness({ async submit() { throw new Error('network timeout'); }, async getTransaction() { return { status: 'NOT_FOUND' }; } });
+  await assert.rejects(client.send({ type: 'start' }, async () => 'account'), error => {
+    assert.ok(error instanceof PendingTransaction);
+    assert.equal(error.hash, 'tx-hash');
+    return true;
+  });
+  await assert.rejects(client.send({ type: 'start' }, async () => 'account'), error => error instanceof PendingTransaction && error.hash === 'tx-hash');
+  assert.equal(calls.filter(call => call[0] === 'submit').length, 1);
+  await assert.rejects(client.confirm(), error => error instanceof PendingTransaction && error.hash === 'tx-hash');
+  assert.equal(calls.filter(call => call[0] === 'getTransaction').length, 1);
+  assert.equal(calls.filter(call => call[0] === 'submit').length, 1);
+});
+
+test('serializes concurrent sends so an in-flight action cannot be submitted twice', async () => {
+  let beginBuild;
+  let releaseBuild;
+  const started = new Promise(resolve => { beginBuild = resolve; });
+  const blocked = new Promise(resolve => { releaseBuild = resolve; });
+  const { client, calls } = harness({ async build() { beginBuild(); await blocked; return { xdr: 'unsigned', hash: 'tx-hash' }; } });
+  const first = client.send({ type: 'start' }, async () => 'account');
+  await started;
+  const second = assert.rejects(client.send({ type: 'start' }, async () => 'account'), /operación.*curso/i);
+  // Release the first build before awaiting either outcome, even on a regression.
+  releaseBuild();
+  const [firstResult, secondResult] = await Promise.allSettled([first, second]);
+  assert.equal(firstResult.status, 'fulfilled');
+  if (secondResult.status === 'rejected') throw secondResult.reason;
+  assert.equal(calls.filter(call => call[0] === 'submit').length, 1);
+  assert.equal(calls.filter(call => call[0] === 'sign').length, 1);
+});
+
+test('confirmed and failed statuses resolve only for the original hash', async () => {
+  const confirmed = harness({ async getTransaction(hash) { assert.equal(hash, 'tx-hash'); return { status: 'SUCCESS', hash }; } });
+  assert.deepEqual(await confirmed.client.send({ type: 'start' }, async () => 'account'), { status: 'confirmed', hash: 'tx-hash', result: { status: 'SUCCESS', hash: 'tx-hash' } });
+  const failed = harness({ async submit() { return { status: 'ERROR' }; } });
+  await assert.rejects(failed.client.send({ type: 'start' }, async () => 'account'), /rechazó/);
+  assert.equal(failed.calls.filter(call => call[0] === 'submit').length, 1);
+});
