@@ -1,6 +1,29 @@
 #![no_std]
 
-use soroban_sdk::{contract, contractimpl, contracttype, Env, String, Vec};
+use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, token, Address, Env, String, Vec};
+
+const INSTANCE_TTL_THRESHOLD: u32 = 100_000;
+const INSTANCE_TTL_EXTEND_TO: u32 = 200_000;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BalanceBreakdown {
+    pub available: i128,
+    pub reserved: i128,
+    pub pending: i128,
+    pub token_balance: i128,
+}
+
+#[contracttype]
+#[derive(Clone)]
+enum DataKey {
+    Sponsor,
+    Asset,
+    Prize,
+    Available,
+    Reserved,
+    Pending,
+}
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,11 +46,71 @@ pub struct CimaExpress;
 
 #[contractimpl]
 impl CimaExpress {
+    pub fn __constructor(env: Env, sponsor: Address, asset: Address, prize: i128) {
+        assert!(prize > 0, "prize must be positive");
+        let storage = env.storage().instance();
+        storage.set(&DataKey::Sponsor, &sponsor);
+        storage.set(&DataKey::Asset, &asset);
+        storage.set(&DataKey::Prize, &prize);
+        storage.set(&DataKey::Available, &0_i128);
+        storage.set(&DataKey::Reserved, &0_i128);
+        storage.set(&DataKey::Pending, &0_i128);
+        storage.extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    }
+
+    pub fn fund(env: Env, sponsor: Address, amount: i128) {
+        sponsor.require_auth();
+        assert!(amount > 0, "amount must be positive");
+        touch(&env);
+        assert_eq!(sponsor, get::<Address>(&env, DataKey::Sponsor), "unauthorized sponsor");
+        let current = get::<i128>(&env, DataKey::Available);
+        let updated = current.checked_add(amount).expect("available balance overflow");
+        let asset = get::<Address>(&env, DataKey::Asset);
+        token::Client::new(&env, &asset).transfer_from(
+            &env.current_contract_address(), &sponsor, &env.current_contract_address(), &amount,
+        );
+        env.storage().instance().set(&DataKey::Available, &updated);
+        env.events().publish((symbol_short!("fund"), sponsor), amount);
+    }
+
+    pub fn withdraw_available(env: Env, sponsor: Address, amount: i128) {
+        sponsor.require_auth();
+        assert!(amount > 0, "amount must be positive");
+        touch(&env);
+        assert_eq!(sponsor, get::<Address>(&env, DataKey::Sponsor), "unauthorized sponsor");
+        let available = get::<i128>(&env, DataKey::Available);
+        assert!(amount <= available, "insufficient available balance");
+        let updated = available.checked_sub(amount).expect("available balance underflow");
+        env.storage().instance().set(&DataKey::Available, &updated);
+        let asset = get::<Address>(&env, DataKey::Asset);
+        token::Client::new(&env, &asset).transfer(&env.current_contract_address(), &sponsor, &amount);
+        env.events().publish((symbol_short!("withdraw"), sponsor), amount);
+    }
+
+    pub fn balance(env: Env) -> BalanceBreakdown {
+        touch(&env);
+        let asset = get::<Address>(&env, DataKey::Asset);
+        BalanceBreakdown {
+            available: get(&env, DataKey::Available),
+            reserved: get(&env, DataKey::Reserved),
+            pending: get(&env, DataKey::Pending),
+            token_balance: token::Client::new(&env, &asset).balance(&env.current_contract_address()),
+        }
+    }
+
     pub fn route_count() -> u32 { 8 }
     pub fn round_count() -> u32 { 30 }
 
     pub fn route(env: Env, id: u32) -> Option<Route> { catalog_route(&env, id) }
     pub fn round(env: Env, id: u32) -> Option<Round> { catalog_round(&env, id) }
+}
+
+fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: DataKey) -> T {
+    env.storage().instance().get(&key).expect("contract is not initialized")
+}
+
+fn touch(env: &Env) {
+    env.storage().instance().extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
 }
 
 pub fn catalog_route(env: &Env, id: u32) -> Option<Route> {

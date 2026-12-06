@@ -1,9 +1,81 @@
-use cimaexpress_contract::{CimaExpress, CimaExpressClient};
-use soroban_sdk::Env;
+use cimaexpress_contract::{BalanceBreakdown, CimaExpress, CimaExpressClient};
+use soroban_sdk::{testutils::Address as _, token, Address, Env};
 
-fn client(env: &Env) -> CimaExpressClient {
-    let id = env.register(CimaExpress, ());
-    CimaExpressClient::new(env, &id)
+fn setup<'a>(env: &'a Env) -> (CimaExpressClient<'a>, Address, Address, token::StellarAssetClient<'a>) {
+    let sponsor = Address::generate(env);
+    let admin = Address::generate(env);
+    let token_id = env.register_stellar_asset_contract_v2(admin);
+    let token_address = token_id.address();
+    let contract_id = env.register(CimaExpress, (sponsor.clone(), token_address.clone(), 25_i128));
+    let client = CimaExpressClient::new(env, &contract_id);
+    let token = token::StellarAssetClient::new(env, &token_address);
+    (client, sponsor, token_address, token)
+}
+
+fn client(env: &Env) -> CimaExpressClient<'_> {
+    setup(env).0
+}
+
+#[test]
+fn funding_uses_sponsor_allowance_and_reports_only_accounted_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, sponsor, _token_address, token) = setup(&env);
+    let contract_id = client.address.clone();
+    token.mint(&sponsor, &100);
+    token.approve(&sponsor, &contract_id, &60, &100);
+
+    client.fund(&sponsor, &40);
+
+    assert_eq!(token.balance(&contract_id), 40);
+    assert_eq!(client.balance(), BalanceBreakdown { available: 40, reserved: 0, pending: 0, token_balance: 40 });
+    token.transfer(&sponsor, &contract_id, &10);
+    assert_eq!(client.balance().available, 40);
+    assert_eq!(client.balance().token_balance, 50);
+}
+
+#[test]
+fn unauthorized_funding_and_missing_allowance_leave_state_unchanged() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, sponsor, _token_address, token) = setup(&env);
+    let contract_id = client.address.clone();
+    token.mint(&sponsor, &100);
+    token.approve(&sponsor, &contract_id, &10, &100);
+    client.fund(&sponsor, &10);
+    let before = client.balance();
+
+    env.set_auths(&[]);
+    assert!(client.try_fund(&Address::generate(&env), &1).is_err());
+    assert_eq!(client.balance(), before);
+    env.mock_all_auths();
+    assert!(client.try_fund(&sponsor, &1).is_err());
+    assert_eq!(client.balance(), before);
+}
+
+#[test]
+fn withdrawal_is_sponsor_only_and_cannot_exceed_available() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, sponsor, _token_address, token) = setup(&env);
+    let contract_id = client.address.clone();
+    token.mint(&sponsor, &50);
+    token.approve(&sponsor, &contract_id, &50, &100);
+    client.fund(&sponsor, &50);
+    client.withdraw_available(&sponsor, &20);
+    assert_eq!(token.balance(&sponsor), 20);
+    assert_eq!(client.balance().available, 30);
+
+    let before = client.balance();
+    let sponsor_before = token.balance(&sponsor);
+    env.set_auths(&[]);
+    assert!(client.try_withdraw_available(&Address::generate(&env), &1).is_err());
+    assert_eq!(client.balance(), before);
+    assert_eq!(token.balance(&sponsor), sponsor_before);
+    env.mock_all_auths();
+    assert!(client.try_withdraw_available(&sponsor, &31).is_err());
+    assert_eq!(client.balance(), before);
+    assert_eq!(token.balance(&sponsor), sponsor_before);
 }
 
 #[test]
