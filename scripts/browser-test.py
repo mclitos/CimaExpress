@@ -91,6 +91,38 @@ class CimaExpressLiveBrowserTest(unittest.TestCase):
     def tearDown(self):
         self.context.close()
 
+    def test_transparency_page_renders_injected_chain_data_without_network(self):
+        self.context = self.browser.new_context(viewport={'width': 390, 'height': 844})
+        requests = []
+        self.context.route('https://**/*', lambda route: (requests.append(route.request.url), route.abort()))
+        data = {
+            'contractId': CONFIG['contractId'], 'network': 'Stellar Testnet', 'nativeBalance': '125000000',
+            'available': '50000000', 'reserved': '50000000', 'pending': '0',
+            'startLedger': 9000, 'latestLedger': 14000,
+            'movements': [{'kind': 'entry in', 'amount': '5000000', 'ledger': 13999, 'roundId': 1000000,
+                'href': 'https://stellar.expert/explorer/testnet/tx/' + 'a' * 64}],
+        }
+        config = {**CONFIG, 'networkPassphrase': 'Test SDF Network ; September 2015',
+                  'rpcUrl': 'https://soroban-testnet.stellar.org'}
+        self.context.add_init_script(f'window.__CIMA_TRANSPARENCY_DOUBLES__ = {{ config: {json.dumps(config)}, load: async () => ({json.dumps(data)}) }};')
+        self.page = self.context.new_page()
+        self.page_errors = []
+        self.page.on('pageerror', lambda error: self.page_errors.append(str(error) + ' :: ' + str(error.stack)))
+        self.page.goto(self.base_url + '/transparencia.html', wait_until='networkidle')
+        self.page.wait_for_function("document.querySelector('#transparency-status').textContent !== 'Consultando Stellar Testnet…'")
+        self.assertEqual(self.page.locator('#transparency-status').inner_text(), 'Datos leídos de Stellar Testnet.', self.page.locator('#transparency-error').inner_text() + ' / ' + repr(self.page_errors))
+        self.assertIn(CONFIG['contractId'], self.page.locator('#contract-id').inner_text())
+        self.assertEqual(self.page.locator('#native-balance').inner_text(), '12,5 XLM · 125000000 stroops')
+        self.assertEqual(self.page.locator('#available-balance').inner_text(), '5 XLM · 50000000 stroops')
+        self.assertEqual(self.page.locator('#reserved-balance').inner_text(), '5 XLM · 50000000 stroops')
+        self.assertEqual(self.page.locator('#pending-balance').inner_text(), '0 XLM · 0 stroops')
+        self.assertIn('no es el historial completo', self.page.locator('#ledger-window').inner_text())
+        self.assertIn('Ronda 1000000', self.page.locator('.movement-row').inner_text())
+        self.assertEqual(self.page.locator('.movement-row a').get_attribute('href'), data['movements'][0]['href'])
+        self.assertEqual(requests, [])
+        self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 390)
+        self.assertEqual(self.page_errors, [])
+
     def test_connect_then_routes_costs_trails_and_no_signature_before_choice(self):
         self.open_app()
         connect_box = self.page.get_by_role('button', name='Conectar Varial Testnet').bounding_box()

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#eef6ff" />
+    <meta name="description" content="Saldo y movimientos confirmados del contrato CimaExpress en Stellar Testnet." />
+    <title>CimaExpress · Transparencia</title>
+  </head>
+  <body>
+    <main class="frame transparency-frame">
+      <header class="mast"><a class="logo" href="./">Cima<b>Express</b></a><span class="micro">Stellar Testnet<br />XLM nativo</span></header>
+      <div class="headline"><div><p class="micro">CimaExpress / Testnet</p><h1>Transparencia.</h1></div><p class="intro">Saldo real y movimientos confirmados del contrato. Solo lectura: esta página no conecta wallets, firma ni envía transacciones.</p></div>
+      <p class="back-link"><a href="./">← Volver al juego</a></p>
+      <section class="transparency-panel" aria-labelledby="contract-heading">
+        <div class="transparency-heading"><div><p class="micro">Contrato y red</p><h2 id="contract-heading">Estado del contrato</h2></div><button id="refresh-transparency" type="button">Actualizar datos</button></div>
+        <p id="transparency-status" role="status" aria-live="polite">Consultando Stellar Testnet…</p>
+        <div id="transparency-error" class="transparency-error" role="alert" hidden></div>
+        <div id="transparency-empty" class="transparency-empty" hidden>No hay movimientos confirmados de XLM para mostrar en la ventana consultada.</div>
+        <div id="transparency-content" hidden>
+          <dl class="contract-facts">
+            <div><dt>Red</dt><dd id="network-name"></dd></div>
+            <div><dt>ID del contrato</dt><dd id="contract-id" class="contract-value"></dd></div>
+            <div class="native-fact"><dt>Saldo real de XLM nativo</dt><dd id="native-balance"></dd></div>
+          </dl>
+          <section aria-labelledby="accounting-heading">
+            <h2 id="accounting-heading">Contabilidad del contrato · balance()</h2>
+            <dl class="accounting-grid">
+              <div><dt>Disponible</dt><dd id="available-balance"></dd></div>
+              <div><dt>Reservado</dt><dd id="reserved-balance"></dd></div>
+              <div><dt>Pendiente</dt><dd id="pending-balance"></dd></div>
+            </dl>
+          </section>
+          <section class="movement-section" aria-labelledby="movement-heading">
+            <h2 id="movement-heading">Movimientos confirmados</h2>
+            <p id="ledger-window" class="ledger-note"></p>
+            <ol id="movement-list" class="movement-list" aria-label="Movimientos XLM, del más nuevo al más antiguo"></ol>
+          </section>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./src/transparency-ui.js"></script>
+  </body>
+</html>
