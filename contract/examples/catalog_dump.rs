@@ -3,10 +3,10 @@ use soroban_sdk::Env;
 
 fn main() {
     let env = Env::default();
-    // The catalog remains read-only; constructor values are inert and no real token is deployed here.
+    // The catalog remains read-only; these inert values mirror the fixed 5 XLM prize / 0.5 XLM entry configuration.
     let sponsor = soroban_sdk::Address::from_string(&soroban_sdk::String::from_str(&env, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"));
     let asset = soroban_sdk::Address::from_string(&soroban_sdk::String::from_str(&env, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"));
-    let id = env.register(CimaExpress, (sponsor, asset, 1_i128));
+    let id = env.register(CimaExpress, (sponsor, asset, 50_000_000_i128, 5_000_000_i128));
     let client = CimaExpressClient::new(&env, &id);
 
     for id in 1..=client.route_count() {

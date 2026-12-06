@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CimaExpress · Desplegar contrato en Testnet</title>
+<style>
+:root{--ink:#102f51;--paper:#fff;--sky:#eef6ff;--sun:#ffd64a;--line:#d9ded3;color:var(--ink);background:var(--sky);font:1rem/1.5 sans-serif}
+body{margin:0}.frame{max-width:56rem;margin:auto;padding:clamp(1rem,4vw,2.5rem)}
+h1{font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:-.04em;margin:.2rem 0 .6rem}
+.micro{font:700 .75rem/1.4 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;margin:0}
+.card{border:1px solid var(--ink);background:var(--paper);padding:1.1rem;margin-top:1rem}
+button{font:inherit;min-height:44px;width:100%;padding:.6rem;border:1px solid var(--ink);background:var(--sun);font-weight:800;cursor:pointer;margin-top:.6rem}
+button:disabled{background:var(--sky);border-style:dashed;cursor:default}
+pre{background:var(--ink);color:var(--sky);padding:.8rem;overflow:auto;font-size:.78rem;line-height:1.45}
+[role=status]{margin-top:.8rem;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main class="frame">
+  <p class="micro">CimaExpress · Stellar Testnet</p>
+  <h1>Desplegar el contrato</h1>
+  <p>Esta página crea el contrato en Stellar Testnet con tu wallet como sponsor. Vas a firmar dos transacciones en Varial: instalar el Wasm y crear el contrato. No se mueve dinero del premio en este paso; solo se paga la comisión de red.</p>
+  <div class="card">
+    <p class="micro">Parámetros fijos</p>
+    <p>Premio: 50 000 000 stroops (5 XLM) · Entrada por intento: 5 000 000 stroops (0,5 XLM)<br>
+    Activo: XLM nativo · Red: Stellar Testnet<br>
+    Wasm: <code>332dcae7…aa871b5</code> (22016 bytes, verificado)</p>
+    <button id="deploy">Conectar Varial y desplegar</button>
+    <div role="status" id="status">Listo para empezar. Varial debe estar desbloqueada en Stellar Testnet.</div>
+  </div>
+  <div class="card" hidden id="result">
+    <p class="micro">Contrato desplegado</p>
+    <pre id="config"></pre>
+  </div>
+</main>
+<script type="module" src="/src/deploy.js"></script>
+</body>
+</html>

@@ -30,6 +30,12 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Build site
+        env:
+          VITE_CIMA_TESTNET_VERIFIED: 'true'
+          VITE_CIMA_CONTRACT_ID: CB5M3VIWWFNV3FDOC6JL6CCGGYOUX34YLR3D4HFSUVOUFJSQCE5EOHGA
+          VITE_CIMA_SPONSOR: GDHQANRPHLMO4444YQZC46JY7EM4FDSOU6UICLGWTFCILGBGH2LRUPIW
+          VITE_CIMA_PRIZE_STROOPS: '50000000'
+          VITE_CIMA_ENTRY_STROOPS: '5000000'
         run: npm run build
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

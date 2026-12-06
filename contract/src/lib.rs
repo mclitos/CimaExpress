@@ -21,6 +21,7 @@ enum DataKey {
     Sponsor,
     Asset,
     Prize,
+    EntryStake,
     Available,
     Reserved,
     Pending,
@@ -47,7 +48,7 @@ pub struct Round {
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum RoundStatus { Open, Lost, Won, Expired, Claimed }
+pub enum RoundStatus { Open, Lost, Won, Expired }
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,12 +67,14 @@ pub struct CimaExpress;
 
 #[contractimpl]
 impl CimaExpress {
-    pub fn __constructor(env: Env, sponsor: Address, asset: Address, prize: i128) {
+    pub fn __constructor(env: Env, sponsor: Address, asset: Address, prize: i128, entry_stake: i128) {
         assert!(prize > 0, "prize must be positive");
+        assert!(entry_stake > 0, "entry stake must be positive");
         let storage = env.storage().persistent();
         storage.set(&DataKey::Sponsor, &sponsor);
         storage.set(&DataKey::Asset, &asset);
         storage.set(&DataKey::Prize, &prize);
+        storage.set(&DataKey::EntryStake, &entry_stake);
         storage.set(&DataKey::Available, &0_i128);
         storage.set(&DataKey::Reserved, &0_i128);
         storage.set(&DataKey::Pending, &0_i128);
@@ -120,6 +123,11 @@ impl CimaExpress {
         }
     }
 
+    pub fn entry_stake(env: Env) -> i128 {
+        touch(&env);
+        get(&env, DataKey::EntryStake)
+    }
+
     pub fn route_count() -> u32 { 8 }
     pub fn round_count() -> u32 { 30 }
 
@@ -162,38 +170,44 @@ impl CimaExpress {
         invited.require_auth();
         touch(&env);
         let mut record = read_round(&env, id);
-        assert_eq!(record.status, RoundStatus::Open, "round is not open");
+        assert!(matches!(record.status, RoundStatus::Open | RoundStatus::Lost), "round is not open");
+        assert_eq!(get::<u32>(&env, DataKey::ActiveRound), id, "round is not active");
         assert_eq!(record.invited, invited, "unauthorized invited wallet");
         assert!(env.ledger().timestamp() < record.deadline, "submission deadline passed");
         assert!(position < 3, "position must be 0, 1, or 2");
         let catalog = catalog_round(&env, record.catalog_id).expect("catalog round missing");
         let route_id = catalog.routes.get(position).expect("catalog position missing");
         let winning = catalog_route(&env, route_id).expect("catalog route missing").winning;
-        record.selected_route = Some(route_id);
         let prize = get::<i128>(&env, DataKey::Prize);
-        let reserved = get::<i128>(&env, DataKey::Reserved).checked_sub(prize).expect("reserved balance underflow");
-        env.storage().persistent().set(&DataKey::Reserved, &reserved);
+        let stake = get::<i128>(&env, DataKey::EntryStake);
+        let mut available = get::<i128>(&env, DataKey::Available);
+        let reserved = get::<i128>(&env, DataKey::Reserved);
+        available = available.checked_add(stake).expect("available balance overflow");
+        // The player is the token transfer source; the contract is the destination.
+        // This token invocation is nested under the explicit invited-wallet auth.
+        let asset = get::<Address>(&env, DataKey::Asset);
+        token::Client::new(&env, &asset).transfer(&invited, &env.current_contract_address(), &stake);
+        record.selected_route = Some(route_id);
+        env.storage().persistent().set(&DataKey::Available, &available);
         if winning {
+            let reserved = reserved.checked_sub(prize).expect("reserved balance underflow");
+            env.storage().persistent().set(&DataKey::Reserved, &reserved);
             record.status = RoundStatus::Won;
             record.winner = Some(invited.clone());
-            let pending = get::<i128>(&env, DataKey::Pending).checked_add(prize).expect("pending balance overflow");
-            env.storage().persistent().set(&DataKey::Pending, &pending);
+            env.storage().persistent().set(&DataKey::ActiveRound, &0_u32);
+            token::Client::new(&env, &asset).transfer(&env.current_contract_address(), &invited, &prize);
         } else {
             record.status = RoundStatus::Lost;
-            let available = get::<i128>(&env, DataKey::Available).checked_add(prize).expect("available balance overflow");
-            env.storage().persistent().set(&DataKey::Available, &available);
         }
-        env.storage().persistent().set(&DataKey::ActiveRound, &0_u32);
         put_round(&env, &record);
         env.events().publish((symbol_short!("resolve"), id), (route_id, winning));
-        if !winning { env.events().publish((symbol_short!("release"), id), prize); }
         record
     }
 
     pub fn expire(env: Env, id: u32) {
         touch(&env);
         let mut record = read_round(&env, id);
-        assert_eq!(record.status, RoundStatus::Open, "round is not open");
+        assert!(matches!(record.status, RoundStatus::Open | RoundStatus::Lost), "round is not open");
         assert!(env.ledger().timestamp() >= record.deadline, "round has not expired");
         assert_eq!(get::<u32>(&env, DataKey::ActiveRound), id, "round is not active");
         let prize = get::<i128>(&env, DataKey::Prize);
@@ -208,22 +222,6 @@ impl CimaExpress {
         env.events().publish((symbol_short!("release"), id), prize);
         env.events().publish((symbol_short!("expire"), id), prize);
     }
-
-    pub fn claim(env: Env, id: u32, winner: Address) {
-        winner.require_auth();
-        touch(&env);
-        let mut record = read_round(&env, id);
-        assert_eq!(record.status, RoundStatus::Won, "round has no unclaimed prize");
-        assert_eq!(record.winner, Some(winner.clone()), "unauthorized winner");
-        let prize = get::<i128>(&env, DataKey::Prize);
-        let pending = get::<i128>(&env, DataKey::Pending).checked_sub(prize).expect("pending balance underflow");
-        env.storage().persistent().set(&DataKey::Pending, &pending);
-        record.status = RoundStatus::Claimed;
-        put_round(&env, &record);
-        let asset = get::<Address>(&env, DataKey::Asset);
-        token::Client::new(&env, &asset).transfer(&env.current_contract_address(), &winner, &prize);
-        env.events().publish((symbol_short!("claim"), id), (winner, prize));
-    }
 }
 
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: DataKey) -> T {
@@ -235,7 +233,7 @@ fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: DataKe
 
 fn touch(env: &Env) {
     let storage = env.storage().persistent();
-    for key in [DataKey::Sponsor, DataKey::Asset, DataKey::Prize, DataKey::Available, DataKey::Reserved, DataKey::Pending, DataKey::NextRound, DataKey::ActiveRound] {
+    for key in [DataKey::Sponsor, DataKey::Asset, DataKey::Prize, DataKey::EntryStake, DataKey::Available, DataKey::Reserved, DataKey::Pending, DataKey::NextRound, DataKey::ActiveRound] {
         storage.extend_ttl(&key, STATE_TTL_THRESHOLD, STATE_TTL_EXTEND_TO);
     }
 }
@@ -307,7 +305,7 @@ mod storage_lifecycle_tests {
         let admin = Address::generate(&env);
         let token_id = env.register_stellar_asset_contract_v2(admin);
         let token_address = token_id.address();
-        let contract_id = env.register(CimaExpress, (sponsor.clone(), token_address.clone(), 25_i128));
+        let contract_id = env.register(CimaExpress, (sponsor.clone(), token_address.clone(), 25_i128, 5_i128));
         let client = CimaExpressClient::new(&env, &contract_id);
         let token = soroban_sdk::token::StellarAssetClient::new(&env, &token_address);
         token.mint(&sponsor, &50);
@@ -315,6 +313,7 @@ mod storage_lifecycle_tests {
         client.fund(&sponsor, &50);
         env.ledger().with_mut(|ledger| ledger.timestamp = 10);
         let invited = Address::generate(&env);
+        token.mint(&invited, &5);
         let id = client.open_round(&sponsor, &1, &invited, &1_000_000);
         client.submit(&id, &invited, &0);
         let key = DataKey::Round(id);
@@ -323,6 +322,7 @@ mod storage_lifecycle_tests {
         assert_eq!(client.round_result(&id).unwrap().status, RoundStatus::Won);
         let after = env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
         assert_eq!(after, STATE_TTL_EXTEND_TO, "query must restore the live record to its configured TTL (before={before})");
-        assert_eq!(client.balance().pending, 25);
+        assert_eq!(client.entry_stake(), 5);
+        assert_eq!(client.balance().pending, 0);
     }
 }
