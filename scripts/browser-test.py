@@ -98,7 +98,7 @@ class CimaExpressLiveBrowserTest(unittest.TestCase):
         data = {
             'contractId': CONFIG['contractId'], 'network': 'Stellar Testnet', 'nativeBalance': '125000000',
             'available': '50000000', 'reserved': '50000000', 'pending': '0',
-            'startLedger': 9000, 'latestLedger': 14000,
+            'startLedger': 11001, 'latestLedger': 14000,
             'movements': [{'kind': 'entry in', 'amount': '5000000', 'ledger': 13999, 'roundId': 1000000,
                 'href': 'https://stellar.expert/explorer/testnet/tx/' + 'a' * 64}],
         }
@@ -116,7 +116,11 @@ class CimaExpressLiveBrowserTest(unittest.TestCase):
         self.assertEqual(self.page.locator('#available-balance').inner_text(), '5 XLM · 50000000 stroops')
         self.assertEqual(self.page.locator('#reserved-balance').inner_text(), '5 XLM · 50000000 stroops')
         self.assertEqual(self.page.locator('#pending-balance').inner_text(), '0 XLM · 0 stroops')
+        window = ' '.join(self.page.locator('#ledger-window').inner_text().split())
+        self.assertIn('3 000 ledgers', window)
         self.assertIn('no es el historial completo', self.page.locator('#ledger-window').inner_text())
+        self.assertEqual(self.page.locator('.movement-row').count(), 1)
+        self.assertIn('0,5 XLM · 5000000 stroops', self.page.locator('.movement-row').inner_text())
         self.assertIn('Ronda 1000000', self.page.locator('.movement-row').inner_text())
         self.assertEqual(self.page.locator('.movement-row a').get_attribute('href'), data['movements'][0]['href'])
         self.assertEqual(requests, [])

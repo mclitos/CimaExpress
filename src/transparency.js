@@ -1,9 +1,9 @@
-import { Address, Contract, TransactionBuilder, nativeToScVal, scValToNative, rpc } from '@stellar/stellar-sdk';
+import { Address, Contract, TransactionBuilder, scValToNative, rpc } from '@stellar/stellar-sdk';
 import { readDeploymentConfig } from './deployment-config.js';
 import { NATIVE_XLM_SAC } from './testnet-config.js';
 import { TESTNET_PASSPHRASE, TESTNET_RPC_URL } from './wallet.js';
 
-export const LEDGER_WINDOW = 5_000;
+export const LEDGER_WINDOW = 3_000;
 const XLM_SCALE = 10_000_000n;
 const explorerTx = hash => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 const toBigInt = value => typeof value === 'bigint' ? value : BigInt(value);
@@ -22,49 +22,39 @@ const native = value => {
 };
 const mapValues = native;
 
-export function mapMovements(events, { contractId }) {
-  const byTx = new Map();
-  for (const event of events) {
-    if (!event?.txHash || !/^[0-9a-f]{64}$/i.test(event.txHash)) continue;
-    const bucket = byTx.get(event.txHash) ?? [];
-    bucket.push(event);
-    byTx.set(event.txHash, bucket);
-  }
+const EVENT_KINDS = new Map([
+  ['fund', { kind: 'funding in', amount: event => event.data?.amount ?? event.data }],
+  ['withdraw', { kind: 'withdrawal out', amount: event => event.data?.amount ?? event.data }],
+  ['reserve', { kind: 'reserve', amount: event => event.data?.amount }],
+  ['resolve', { kind: 'resolution', amount: () => null }],
+  ['release', { kind: 'release', amount: event => event.data?.amount ?? event.data }],
+  ['expire', { kind: 'expiration', amount: event => event.data?.amount ?? event.data }],
+]);
+
+export function mapMovements(events) {
   const rows = [];
-  const emitted = new Set();
-  const add = (event, kind, amount, roundId = null) => {
-    let stroops;
-    try { stroops = toBigInt(amount); } catch { return; }
-    if (stroops <= 0n || emitted.has(`${event.txHash}:${kind}`)) return;
-    emitted.add(`${event.txHash}:${kind}`);
+  for (const event of events) {
+    const mapping = event?.type === 'contract' && EVENT_KINDS.get(event.name);
+    if (!mapping || !event?.txHash || !/^[0-9a-f]{64}$/i.test(event.txHash)) continue;
+    const amount = mapping.amount(event);
+    let stroops = null;
+    if (amount !== null && amount !== undefined) {
+      try { stroops = toBigInt(amount); } catch { continue; }
+      if (stroops <= 0n) continue;
+    }
+    const roundId = event.roundId;
     rows.push({
-      kind, amount: stroops.toString(), amountXlm: formatXlm(stroops),
+      kind: mapping.kind, amount: stroops?.toString() ?? null,
+      amountXlm: stroops === null ? null : formatXlm(stroops),
       roundId: Number.isSafeInteger(Number(roundId)) && roundId !== null ? Number(roundId) : null,
       ledger: Number(event.ledger) || 0, txHash: event.txHash, href: explorerTx(event.txHash),
       transactionIndex: Number(event.transactionIndex) || 0, operationIndex: Number(event.operationIndex) || 0,
     });
-  };
-  for (const event of events) {
-    const related = byTx.get(event.txHash) ?? [];
-    if (event.type === 'contract' && event.name === 'fund') add(event, 'funding in', event.data?.amount ?? event.data);
-    if (event.type === 'contract' && event.name === 'withdraw') add(event, 'withdrawal out', event.data?.amount ?? event.data);
-    if (event.type !== 'sac' || event.name !== 'transfer') continue;
-    const from = event.from;
-    const to = event.to;
-    if (to === contractId) {
-      const action = related.find(item => item.type === 'contract' && item.name === 'resolve');
-      if (action) add(event, 'entry in', event.amount, action.roundId);
-    } else if (from === contractId) {
-      const withdrawal = related.find(item => item.type === 'contract' && item.name === 'withdraw');
-      const resolve = related.find(item => item.type === 'contract' && item.name === 'resolve' && item.data?.winning === true);
-      if (withdrawal) add(event, 'withdrawal out', event.amount);
-      else if (resolve) add(event, 'prize out', event.amount, resolve.roundId);
-    }
   }
   return rows.sort((a, b) => b.ledger - a.ledger || b.transactionIndex - a.transactionIndex || b.operationIndex - a.operationIndex || b.txHash.localeCompare(a.txHash));
 }
 
-function eventToNative(event, contractId) {
+export function decodeContractEvent(event, contractId) {
   const topic = (event.topic ?? []).map(native);
   const name = topic[0]?.name ?? topic[0];
   const data = mapValues(native(event.value));
@@ -72,12 +62,10 @@ function eventToNative(event, contractId) {
   if (event.contractId === contractId) {
     const roundId = ['reserve', 'resolve', 'release', 'expire'].includes(name) ? Number(topic[1]) : null;
     let normalizedData = data;
-    if (name === 'fund' || name === 'withdraw') normalizedData = { amount: args[0] };
+    if (name === 'fund' || name === 'withdraw' || name === 'release' || name === 'expire') normalizedData = { amount: args[0] };
+    if (name === 'reserve') normalizedData = { catalogId: args[0], amount: args[1] };
     if (name === 'resolve') normalizedData = { routeId: args[0], winning: args[1] === true };
     return { ...event, type: 'contract', name, roundId, data: normalizedData };
-  }
-  if (event.contractId === NATIVE_XLM_SAC && name === 'transfer') {
-    return { ...event, type: 'sac', name, from: topic[1], to: topic[2], amount: data };
   }
   return { ...event, type: 'unknown', name };
 }
@@ -94,17 +82,13 @@ async function readContract(server, contractId, method, args = [], sourceAddress
 
 async function getRecentEvents(server, contractId, latestLedger) {
   const startLedger = Math.max(1, latestLedger - LEDGER_WINDOW + 1);
-  const transferTopic = nativeToScVal('transfer', { type: 'symbol' }).toXDR('base64');
-  const filters = [
-    { type: 'contract', contractIds: [contractId] },
-    { type: 'contract', contractIds: [NATIVE_XLM_SAC], topics: [[transferTopic]] },
-  ];
+  const filters = [{ type: 'contract', contractIds: [contractId] }];
   const events = [];
   let cursor;
   do {
     const result = await server.getEvents(cursor ? { filters, cursor, limit: 1000 } : { filters, startLedger, endLedger: latestLedger, limit: 1000 });
     if (result.oldestLedger && startLedger < result.oldestLedger) throw new Error('El RPC no conserva todo el intervalo de eventos solicitado.');
-    events.push(...(result.events ?? []).map(event => eventToNative(event, contractId)));
+    events.push(...(result.events ?? []).map(event => decodeContractEvent(event, contractId)));
     cursor = (result.events?.length ?? 0) === 1000 ? result.cursor : null;
   } while (cursor);
   return events;
@@ -128,7 +112,7 @@ export async function loadTransparency({ config = readDeploymentConfig(), server
     pending: toBigInt(breakdown.pending).toString(),
     latestLedger: latest.sequence,
     startLedger: Math.max(1, latest.sequence - LEDGER_WINDOW + 1),
-    movements: mapMovements(events, { contractId: config.contractId }),
+    movements: mapMovements(events),
   };
 }
 

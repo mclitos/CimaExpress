@@ -61,9 +61,9 @@ Para preparar un despliegue nuevo, `deploy.html` sube el Wasm verificado y crea 
 
 ## Transparencia
 
-El enlace **Ver transparencia del contrato** abre una página de solo lectura: no pide conectar una wallet, no firma y no envía transacciones. Consulta el saldo nativo XLM en el SAC, el desglose `available` / `reserved` / `pending` del método `balance()` y los movimientos inferidos de los eventos `fund`, `withdraw`, `resolve` del contrato y los eventos `transfer` del SAC nativo. Las entradas y premios se vinculan por hash de transacción con el evento `resolve` correspondiente; los movimientos se muestran del ledger más nuevo al más antiguo y enlazan a Stellar Expert Testnet.
+El enlace **Ver transparencia del contrato** abre una página de solo lectura: no pide conectar una wallet, no firma y no envía transacciones. Consulta el saldo nativo XLM en el SAC, el desglose `available` / `reserved` / `pending` del método `balance()` y los movimientos directamente de los eventos del contrato `fund`, `withdraw`, `reserve`, `resolve`, `release` y `expire`. No depende de que el SAC emita eventos `transfer`. Cada movimiento incluye su ledger, el ID de ronda cuando el evento lo trae y un enlace al hash de transacción en Stellar Expert Testnet; importes y stroops se leen de los valores emitidos por el contrato. `resolve` no emite un importe monetario y se muestra como tal, sin inferirlo.
 
-El historial cubre como máximo los últimos 5 000 ledgers disponibles en el RPC de Testnet; no es el historial completo. Sin configuración verificada del contrato, o si falla una lectura, la página muestra un error en lugar de inventar saldos o movimientos.
+El historial consulta los últimos 3 000 ledgers disponibles en el RPC de Testnet; no es el historial completo. Sin configuración verificada del contrato, o si falla una lectura, la página muestra un error en lugar de inventar saldos o movimientos.
 
 ## Comprobar
 

@@ -19,7 +19,7 @@ function renderMovements(movements) {
     const title = document.createElement('h3');
     title.textContent = movement.kind;
     const amount = document.createElement('p');
-    amount.textContent = amountLabel(movement.amount);
+    amount.textContent = movement.amount === null ? 'El evento no incluye un importe monetario.' : amountLabel(movement.amount);
     const metadata = document.createElement('p');
     metadata.className = 'movement-meta';
     metadata.textContent = `Ledger ${movement.ledger}${movement.roundId === null ? '' : ` · Ronda ${movement.roundId}`}`;
