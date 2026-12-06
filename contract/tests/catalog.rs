@@ -15,14 +15,15 @@ impl FailingToken {
         let value: i128 = env.storage().persistent().get(&key).unwrap_or(0);
         env.storage().persistent().set(&key, &(value + amount));
     }
-    pub fn reject_transfers(env: Env, reject: bool) {
-        env.storage().persistent().set(&FailingTokenKey::Reject, &reject);
+    pub fn reject_transfers(env: Env, reject_to: Address) {
+        env.storage().persistent().set(&FailingTokenKey::Reject, &reject_to);
     }
     pub fn balance(env: Env, id: Address) -> i128 {
         env.storage().persistent().get(&FailingTokenKey::Balance(id)).unwrap_or(0)
     }
     pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
-        assert!(!env.storage().persistent().get(&FailingTokenKey::Reject).unwrap_or(false), "payout rejected");
+        let reject_to: Option<Address> = env.storage().persistent().get(&FailingTokenKey::Reject);
+        assert!(reject_to != Some(to.clone()), "payout rejected");
         let from_key = FailingTokenKey::Balance(from.clone());
         let to_key = FailingTokenKey::Balance(to.clone());
         let from_balance: i128 = env.storage().persistent().get(&from_key).unwrap_or(0);
@@ -140,18 +141,18 @@ fn unpaid_submit_rolls_back_then_correct_retry_charges_once() {
     assert_eq!(client.round_result(&id).unwrap().status, cimaexpress_contract::RoundStatus::Won);
     assert_eq!(client.balance().available, before.available + 5);
     assert_eq!(client.balance().reserved, 0);
-    assert_eq!(client.balance().pending, 25);
+    assert_eq!(client.balance().pending, 0);
     assert_eq!(token.balance(&sponsor), sponsor_tokens_before);
-    assert_eq!(token.balance(&player), 0);
-    assert_eq!(token.balance(&contract_id), contract_tokens_before + 5);
+    assert_eq!(token.balance(&player), 25);
+    assert_eq!(token.balance(&contract_id), contract_tokens_before + 5 - 25);
     let charged = client.balance();
     assert!(client.try_submit(&id, &player, &0).is_err());
     assert_eq!(client.balance(), charged);
-    assert_eq!(token.balance(&contract_id), contract_tokens_before + 5);
+    assert_eq!(token.balance(&contract_id), contract_tokens_before + 5 - 25);
 }
 
 #[test]
-fn correct_submission_is_invited_before_deadline_and_claim_is_recipient_bound() {
+fn winning_submission_pays_invited_wallet_immediately_and_closes_round() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, sponsor, _, token) = setup(&env);
@@ -172,10 +173,10 @@ fn correct_submission_is_invited_before_deadline_and_claim_is_recipient_bound() 
     assert_eq!(result.selected_route, Some(1));
     assert_eq!(result.winner, Some(invited.clone()));
     assert_eq!(client.balance().reserved, 0);
-    assert_eq!(client.balance().pending, 25);
+    assert_eq!(client.balance().pending, 0);
     assert_eq!(client.balance().available, 30);
-    assert_eq!(token.balance(&invited), 0);
-    assert_eq!(token.balance(&contract_id), 55);
+    assert_eq!(token.balance(&invited), 25);
+    assert_eq!(token.balance(&contract_id), 30);
     let resolved = client.round_result(&id).unwrap();
     let resolved_balance = client.balance();
     let resolved_events = env.events().all();
@@ -183,18 +184,15 @@ fn correct_submission_is_invited_before_deadline_and_claim_is_recipient_bound() 
     assert_eq!(client.round_result(&id).unwrap(), resolved);
     assert_eq!(client.balance(), resolved_balance);
     assert_eq!(env.events().all(), resolved_events);
+    assert_eq!(resolved.status, cimaexpress_contract::RoundStatus::Won);
+    assert_eq!(client.balance().pending, 0);
+    assert_eq!(token.balance(&invited), 25);
+    assert_eq!(token.balance(&contract_id), 30);
     assert!(client.try_withdraw_available(&sponsor, &31).is_err());
-    assert!(client.try_claim(&id, &attacker).is_err());
-    assert_eq!(client.balance().pending, 25);
-    client.claim(&id, &invited);
-    assert_eq!(token.balance(&invited), 25);
-    assert_eq!(client.balance(), BalanceBreakdown { available: 30, reserved: 0, pending: 0, token_balance: 30 });
-    assert!(client.try_claim(&id, &invited).is_err());
-    assert_eq!(token.balance(&invited), 25);
 }
 
 #[test]
-fn losing_submission_and_expiration_release_reservation_but_expiration_is_permissionless() {
+fn losing_attempts_keep_reservation_until_permissionless_expiration() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, sponsor, _, token) = setup(&env);
@@ -205,33 +203,37 @@ fn losing_submission_and_expiration_release_reservation_but_expiration_is_permis
     env.ledger().with_mut(|ledger| ledger.timestamp = 100);
     let loser = Address::generate(&env);
     let lost = client.open_round(&sponsor, &1, &loser, &200);
-    token.mint(&loser, &5);
+    token.mint(&loser, &10);
     env.ledger().with_mut(|ledger| ledger.timestamp = 199);
     client.submit(&lost, &loser, &1);
     assert_eq!(client.round_result(&lost).unwrap().status, cimaexpress_contract::RoundStatus::Lost);
     assert_eq!(client.round_result(&lost).unwrap().selected_route, Some(4));
-    assert_eq!(client.balance().available, 105);
-    assert_eq!(client.balance().reserved, 0);
+    assert_eq!(client.balance().available, 80);
+    assert_eq!(client.balance().reserved, 25);
+    assert_eq!(client.balance().pending, 0);
+    assert_eq!(token.balance(&loser), 5);
+    assert!(client.try_open_round(&sponsor, &2, &Address::generate(&env), &300).is_err());
+    client.submit(&lost, &loser, &1);
+    assert_eq!(client.round_result(&lost).unwrap().status, cimaexpress_contract::RoundStatus::Lost);
+    assert_eq!(client.balance().available, 85);
+    assert_eq!(client.balance().reserved, 25);
     assert_eq!(client.balance().pending, 0);
     assert_eq!(token.balance(&loser), 0);
 
     env.ledger().with_mut(|ledger| ledger.timestamp = 200);
-    let unplayed = Address::generate(&env);
-    let expired = client.open_round(&sponsor, &2, &unplayed, &300);
-    env.ledger().with_mut(|ledger| ledger.timestamp = 300);
-    let caller = Address::generate(&env);
-    client.expire(&expired);
-    assert_eq!(client.round_result(&expired).unwrap().status, cimaexpress_contract::RoundStatus::Expired);
-    assert_eq!(client.round_result(&expired).unwrap().selected_route, None);
-    assert_eq!(client.balance().available, 105);
+    client.expire(&lost);
+    assert_eq!(client.round_result(&lost).unwrap().status, cimaexpress_contract::RoundStatus::Expired);
+    assert_eq!(client.round_result(&lost).unwrap().selected_route, Some(4));
+    assert_eq!(client.balance().available, 110);
     assert_eq!(client.balance().reserved, 0);
     assert_eq!(client.balance().pending, 0);
-    assert_eq!(client.balance().token_balance, 105);
-    assert_eq!(token.balance(&caller), 0);
+    assert_eq!(client.balance().token_balance, 110);
+    assert_eq!(token.balance(&loser), 0);
+    assert!(client.try_submit(&lost, &loser, &1).is_err());
 }
 
 #[test]
-fn deadline_boundary_active_slot_and_pending_award_are_independent() {
+fn deadline_boundary_and_immediate_award_free_the_active_slot() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, sponsor, _, token) = setup(&env);
@@ -252,23 +254,21 @@ fn deadline_boundary_active_slot_and_pending_award_are_independent() {
 
     env.ledger().with_mut(|ledger| ledger.timestamp = 201);
     let winner = Address::generate(&env);
-    let pending = client.open_round(&sponsor, &1, &winner, &300);
+    let won = client.open_round(&sponsor, &1, &winner, &300);
     token.mint(&winner, &5);
     env.ledger().with_mut(|ledger| ledger.timestamp = 299);
-    client.submit(&pending, &winner, &0);
+    client.submit(&won, &winner, &0);
     env.ledger().with_mut(|ledger| ledger.timestamp = 300);
     let next = client.open_round(&sponsor, &2, &Address::generate(&env), &400);
-    assert_eq!(client.balance().pending, 25);
-    assert_eq!(client.balance().reserved, 25);
-    assert_eq!(client.balance().available, 55);
-    client.claim(&pending, &winner);
     assert_eq!(client.balance().pending, 0);
     assert_eq!(client.balance().reserved, 25);
+    assert_eq!(client.balance().available, 55);
+    assert_eq!(token.balance(&winner), 25);
     assert_eq!(client.round_result(&next).unwrap().status, cimaexpress_contract::RoundStatus::Open);
 }
 
 #[test]
-fn rejected_payout_rolls_back_claim_state_and_all_balances() {
+fn rejected_entry_transfer_rolls_back_submission_and_all_balances() {
     let env = Env::default();
     env.mock_all_auths();
     let sponsor = Address::generate(&env);
@@ -283,24 +283,18 @@ fn rejected_payout_rolls_back_claim_state_and_all_balances() {
     let id = client.open_round(&sponsor, &1, &winner, &200);
     FailingTokenClient::new(&env, &token_id).mint(&winner, &5);
     env.ledger().with_mut(|ledger| ledger.timestamp = 199);
-    client.submit(&id, &winner, &0);
-    // Reject token transfers to force the pending payout transfer to reject.
-    FailingTokenClient::new(&env, &token_id).reject_transfers(&true);
+    // Allow the player's entry transfer, but reject the contract's immediate prize transfer.
+    FailingTokenClient::new(&env, &token_id).reject_transfers(&winner);
     let before = client.balance();
     let sponsor_before = token.balance(&sponsor);
     let events_before = env.events().all();
-    assert!(client.try_withdraw_available(&sponsor, &1).is_err());
-    assert_eq!(client.balance(), before);
-    assert_eq!(env.events().all(), events_before);
-    assert_eq!(token.balance(&sponsor), sponsor_before);
-
     let winner_before = token.balance(&winner);
-    let events_before = env.events().all();
-    assert!(client.try_claim(&id, &winner).is_err());
+    assert!(client.try_submit(&id, &winner, &0).is_err());
     assert_eq!(client.balance(), before);
     assert_eq!(env.events().all(), events_before);
     assert_eq!(token.balance(&winner), winner_before);
-    assert_eq!(client.round_result(&id).unwrap().status, cimaexpress_contract::RoundStatus::Won);
+    assert_eq!(token.balance(&sponsor), sponsor_before);
+    assert_eq!(client.round_result(&id).unwrap().status, cimaexpress_contract::RoundStatus::Open);
 }
 
 #[test]
