@@ -4,14 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#eef6ff" />
-    <meta name="description" content="Una ronda simulada de CimaExpress: tres senderos, un intento." />
+    <meta name="description" content="CimaExpress en Stellar Testnet: elegí una ruta y jugá por XLM." />
     <title>CimaExpress · Una ruta a la cima</title>
   </head>
   <body>
     <main class="frame">
-      <header class="mast"><span class="logo">Cima<b>Express</b></span><span class="micro">Campamento 04 · Oppia<br />Demo local / Ronda <span id="mast-round">01</span></span></header>
-      <div class="headline"><div><p class="micro">Costa Rica / Cerro Chirripó</p><h1>Una ruta a la cima.</h1></div><p class="intro">Tres senderos. Un intento. ¿Cuál te lleva hasta la bandera?</p></div>
-      <div class="metrics" aria-label="Límites y premio del reto"><span class="metric"><strong>7</strong> movimientos</span><span class="metric"><strong>8</strong> de energía</span><span class="metric prize"><strong>10 USDC</strong> Testnet · simulado</span></div>
+      <header class="mast"><span class="logo">Cima<b>Express</b></span><span class="micro">Campamento 04 · Oppia<br />Stellar Testnet / Ronda <span id="mast-round">01</span></span></header>
+      <div class="headline"><div><p class="micro">Costa Rica / Cerro Chirripó</p><h1>Una ruta a la cima.</h1></div><p class="intro">Conectá Varial, elegí un sendero y jugá una ronda en Stellar Testnet.</p></div>
+      <section class="wallet-card" id="varial" aria-labelledby="wallet-title">
+        <div><p class="micro">Stellar Testnet · XLM nativo</p><h2 id="wallet-title">Wallet Varial</h2></div>
+        <div class="wallet-controls"><button class="wallet-connect" type="button">Conectar Varial Testnet</button><p role="status" aria-live="polite">Sin conectar.</p><button class="sponsor-action" id="prepare-round" type="button" hidden>Preparar la próxima ronda</button><p class="sponsor-status" id="sponsor-status" role="status" aria-live="polite"></p></div>
+      </section>
+      <div class="metrics" aria-label="Premio y costo"><span class="metric">Entrada <strong>0,5 XLM</strong> por intento</span><span class="metric prize">Premio <strong>5 XLM</strong> · XLM nativo</span></div>
       <div class="board">
         <figure class="map">
           <svg viewBox="0 0 720 410" role="img" aria-label="Mapa ilustrado del Chirripó con los senderos A, B y C desde la base hasta la cima">
@@ -49,20 +53,20 @@
           </figcaption>
         </figure>
         <section class="panel" aria-labelledby="route-title">
-          <p class="micro"><span id="panel-round">01</span> / Elegí tu sendero</p><h2 id="route-title">¿Por dónde subís?</h2><p class="hint" id="route-hint">Cada número es la energía de un tramo. Cada tramo cuenta como un movimiento.</p>
-          <form id="game"><fieldset class="options" aria-labelledby="route-title" aria-describedby="route-hint" id="options"></fieldset><button class="primary" type="submit" disabled>Confirmar ruta</button><div class="status" role="status" aria-live="polite" id="status"></div><button class="reset" type="button" hidden>Reiniciar demo</button></form>
+          <p class="micro"><span id="panel-round">01</span> / Elegí tu sendero</p><h2 id="route-title">¿Por dónde subís?</h2><p class="hint" id="route-hint">Conectá Varial para ver las rutas disponibles y el vencimiento de la ronda.</p><p class="deadline" id="deadline"></p>
+          <form id="game"><fieldset class="options" aria-labelledby="route-title" aria-describedby="route-hint" id="options" disabled></fieldset><button class="primary" type="submit" disabled>Confirmar ruta · 0,5 XLM</button><div class="status" role="status" aria-live="polite" id="status">Conectá Varial para comenzar.</div></form>
         </section>
       </div>
-      <section class="wallet-card" id="varial" aria-labelledby="wallet-title">
-        <div><p class="micro">Conexión opcional · Stellar Testnet</p><h2 id="wallet-title">Wallet Varial</h2><p>Conectar solo verifica la cuenta y la red. Las jugadas de esta demo nunca solicitan firma ni envían transacciones.</p></div>
-        <div class="wallet-controls"><button class="wallet-connect" type="button">Conectar Varial Testnet</button><p role="status" aria-live="polite">Sin conectar. Demo local disponible; no se mueven fondos.</p></div>
-      </section>
+      <dialog class="result-dialog" id="result-dialog" aria-labelledby="result-title" aria-describedby="result-summary">
+        <div class="result-band"><p class="micro result-kicker" id="result-kicker"></p></div>
+        <div class="result-content">
+          <h2 class="result-title" id="result-title"></h2>
+          <p class="result-summary" id="result-summary"></p>
+          <p class="result-hash" id="result-hash"></p>
+          <button class="primary" id="result-primary" type="button"></button>
+        </div>
+      </dialog>
     </main>
-    <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-title" aria-describedby="result-summary"><div class="result-band micro">CimaExpress / Ronda <span id="dialog-round">01</span> · simulada</div><div class="result-content"><p class="result-kicker micro" id="result-route"></p><h2 class="result-title" id="result-title"></h2><p class="result-summary" id="result-summary"></p><button type="button" class="primary" id="result-action" autofocus></button></div></dialog>
     <script type="module" src="/src/main.js"></script>
-    <script type="module">
-      import { mountWalletUI } from '/src/wallet-ui.js';
-      mountWalletUI(document.querySelector('#varial'));
-    </script>
   </body>
 </html>

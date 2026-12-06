@@ -9,7 +9,7 @@ const sponsor = Keypair.random().publicKey();
 const player = Keypair.random().publicKey();
 const contractId = StrKey.encodeContract(Uint8Array.from({ length: 32 }, (_, index) => index + 1));
 const assetId = NATIVE_XLM_SAC;
-const config = createTestnetDeployment({ contractId, sponsor, assetId, prize: '1234567', verified: true });
+const config = createTestnetDeployment({ contractId, sponsor, assetId, prize: '1234567', entryStake: '5000000', verified: true });
 
 function fixture(overrides = {}) {
   const calls = [];
@@ -62,20 +62,21 @@ test('uses only fixed contract methods and canonical action arguments', async ()
   const build = calls.find(call => call[0] === 'build');
   assert.equal(build[1], 'open_round');
   assert.deepEqual(build[2].map(value => String(value)), [sponsor, '30', player, String(deadline)]);
-  await assert.rejects(client.send({ type: 'submit', roundId: 42, invited: player, position: 1 }, sponsor), /acción.*permitida/i);
+  await assert.rejects(client.send({ type: 'submit', roundId: 42, invited: player, position: 3 }, player), /posición/i);
   await assert.rejects(client.send({ type: 'invoke', method: 'withdraw_available', args: [] }, sponsor), /acción.*permitida/i);
   assert.equal(calls.filter(call => call[0] === 'submit').length, 1);
 });
 
-test('accepts the SDK array form of a won round for the winner claim', async () => {
-  const { client, calls } = fixture({ async read() { return { id: 42, invited: player, winner: player, status: ['Won'] }; } });
-  assert.equal((await client.send({ type: 'claim', roundId: 42, winner: player }, player)).status, 'confirmed');
-  assert.equal(calls.filter(call => call[0] === 'submit').length, 1);
+test('submits another invited player attempt after a loss', async () => {
+  const { client, calls } = fixture({ async read(method) { return method === 'round_result' ? { id: 42, invited: player, status: ['Lost'], deadline: Math.floor(Date.now() / 1000) + 60 } : {}; } });
+  assert.equal((await client.send({ type: 'submit', roundId: 42, invited: player, position: 0 }, player)).status, 'confirmed');
+  assert.equal((await client.send({ type: 'submit', roundId: 42, invited: player, position: 1 }, player)).status, 'confirmed');
+  assert.equal(calls.filter(call => call[0] === 'submit').length, 2);
 });
 
 test('binds sponsor/player authorization to explicit deployment and round identity', async () => {
-  const { client, calls } = fixture({ async read(method) { return method === 'round_result' ? { id: 42, invited: player, winner: player, status: 'Won' } : {}; } });
-  await assert.rejects(client.send({ type: 'fund', amount: '1234567' }, player), /sponsor/i);
-  await assert.rejects(client.send({ type: 'claim', roundId: 42, winner: player }, sponsor), /wallet ganadora/i);
+  const { client, calls } = fixture({ async read(method) { return method === 'round_result' ? { id: 42, invited: player, status: 'Open', deadline: Math.floor(Date.now() / 1000) + 60 } : {}; } });
+  await assert.rejects(client.send({ type: 'fund' }, player), /sponsor/i);
+  await assert.rejects(client.send({ type: 'submit', roundId: 42, invited: player, position: 0 }, sponsor), /coincidir/i);
   assert.equal(calls.some(call => call[0] === 'sign'), false);
 });

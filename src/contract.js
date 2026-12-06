@@ -35,8 +35,8 @@ export function createSorobanContract({ config, server }) {
         return game.call('fund', address(args[0]), i128(args[1]));
       case 'open_round':
         return game.call('open_round', address(args[0]), u32(args[1]), address(args[2]), u64(args[3]));
-      case 'claim':
-        return game.call('claim', u32(args[0]), address(args[1]));
+      case 'submit':
+        return game.call('submit', u32(args[0]), address(args[1]), u32(args[2]));
       case 'balance':
         return game.call('balance');
       case 'round_result':

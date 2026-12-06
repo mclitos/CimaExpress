@@ -1,3 +1,4 @@
+import json
 import socket
 import subprocess
 import time
@@ -8,9 +9,18 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF'
+CONFIG = {
+    'verified': True,
+    'contractId': 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4',
+    'sponsor': ACCOUNT,
+    'assetId': 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+    'prize': '50000000',
+    'entryStake': '5000000',
+}
 
 
-class CimaExpressBrowserTest(unittest.TestCase):
+class CimaExpressLiveBrowserTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with socket.socket() as sock:
@@ -18,10 +28,8 @@ class CimaExpressBrowserTest(unittest.TestCase):
             port = sock.getsockname()[1]
         cls.base_url = f'http://127.0.0.1:{port}'
         cls.server = subprocess.Popen(
-            [str(ROOT / 'node_modules/.bin/vite'), '--host', '127.0.0.1', '--port', str(port), '--strictPort'],
-            cwd=ROOT,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            [str(ROOT / 'node_modules/.bin/vite'), '--host', '127.0.0.1', '--port', str(port), '--strictPort', '--bypass-lock'],
+            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         for _ in range(100):
             try:
@@ -35,11 +43,7 @@ class CimaExpressBrowserTest(unittest.TestCase):
             cls.server.terminate()
             raise RuntimeError('Vite dev server did not start')
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(
-            executable_path='/usr/bin/google-chrome',
-            headless=True,
-            args=['--no-sandbox'],
-        )
+        cls.browser = cls.playwright.chromium.launch(executable_path='/usr/bin/google-chrome', headless=True, args=['--no-sandbox'])
 
     @classmethod
     def tearDownClass(cls):
@@ -48,176 +52,173 @@ class CimaExpressBrowserTest(unittest.TestCase):
         cls.server.terminate()
         cls.server.wait(timeout=5)
 
-    def setUp(self):
-        self.context = self.browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
-        self.context.add_init_script('Math.random = () => 0')
+    def open_app(self, state='open', fail_submit=False, pending_recovery=False, stale_pending=False, defer_submit=False):
+        self.context = self.browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
+        initial_round = None if state == 'empty' else {
+            'id': 1000000, 'catalog_id': 1, 'invited': ACCOUNT,
+            'deadline': int(time.time()) + (-30 if state == 'expired' else 1800),
+            'status': 'Open',
+        }
+        script = f'''window.__round = {json.dumps(initial_round)};
+          window.__available = 0n; window.__calls = []; window.__failSubmit = {str(fail_submit).lower()}; window.__deferSubmit = {str(defer_submit).lower()};
+          window.__pending = {str(pending_recovery).lower()} ? {{"hash":"recovery-hash","expiresAt":Date.now()+60000,"contractId":{json.dumps('contract-old' if stale_pending else CONFIG['contractId'])},"method":"approve","stale":{str(stale_pending).lower()}}} : null;
+          window.__recoveryChecks = 0;
+          window.__CIMA_TEST_DOUBLES__ = {{ config: {json.dumps(CONFIG)}, wallet: {{ connect: async () => ({{ address: {json.dumps(ACCOUNT)} }}) }},
+          client: {{ round: async () => window.__round, findOpenRound: async () => window.__round,
+            balance: async () => ({{ available: window.__available, token_balance: window.__available }}),
+            pending: () => window.__pending,
+            checkPending: async () => {{ window.__recoveryChecks++; window.__pending = null; return {{ status: 'confirmed', hash: 'recovery-hash' }}; }},
+            discardStalePending: () => ({{ status: 'discarded', hash: 'recovery-hash' }}),
+            forgetStalePending: () => {{ window.__pending = null; return {{ status: 'forgotten', hash: 'recovery-hash' }}; }},
+            send: async (action) => {{ window.__calls.push(action);
+              if (action.type === 'openRound') {{ window.__round = {{ id: 1000000, catalog_id: action.catalogId, invited: action.invited, deadline: action.deadline, status: 'Open' }}; return {{ status: 'confirmed', hash: 'open-hash' }}; }}
+              if (action.type === 'submit') {{ if (window.__deferSubmit) await new Promise(resolve => {{ window.__releaseSubmit = resolve; }}); if (window.__failSubmit) throw new Error('RPC rejected: unauthorized entry'); window.__round.status = action.position === 0 ? 'Won' : 'Lost'; window.__round.selected_route = action.position === 0 ? 1 : 4; return {{ status: 'confirmed', hash: 'tx-player-123' }}; }}
+              return {{ status: 'confirmed', hash: `tx-${{action.type}}` }};
+            }} }} }};
+          Math.random = () => 0.5;'''
+        self.context.add_init_script(script)
         self.page = self.context.new_page()
-        errors = []
-        self.page.on('pageerror', lambda error: errors.append(str(error)))
+        self.page_errors = []
+        self.page.on('pageerror', lambda error: self.page_errors.append(str(error)))
         self.page.goto(self.base_url, wait_until='networkidle')
-        self.assertEqual(errors, [])
+        return self.page
+
+    def connect(self):
+        self.page.get_by_role('button', name='Conectar Varial Testnet').click()
+        self.page.get_by_text('Conectada ·', exact=False).wait_for()
 
     def tearDown(self):
         self.context.close()
 
-    def test_desktop_layout_routes_and_no_answer_or_totals_before_submit(self):
+    def test_connect_then_routes_costs_trails_and_no_signature_before_choice(self):
+        self.open_app()
+        connect_box = self.page.get_by_role('button', name='Conectar Varial Testnet').bounding_box()
+        self.assertLess(connect_box['y'] + connect_box['height'], 844)
+        self.connect()
+        self.assertIn(ACCOUNT, self.page.locator('#varial').inner_text())
         self.assertEqual(self.page.locator('.option').count(), 3)
-        self.assertIn('Cresta Norte', self.page.locator('.option').nth(0).inner_text())
         self.assertIn('1 · 2 · 1 · 2 · 1 · 1', self.page.locator('.option').nth(0).inner_text())
-        self.assertNotIn('8 movimientos · 5 de energía', self.page.locator('#status').inner_text())
-        self.assertLess(self.page.locator('.map').bounding_box()['x'], self.page.locator('.panel').bounding_box()['x'])
-
-    def test_non_default_round_is_drawn_persisted_before_play_and_restored_after_result(self):
-        self.context.close()
-        self.context = self.browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
-        self.context.add_init_script('Math.random = () => 1 / 30')
-        self.page = self.context.new_page()
-        self.page.goto(self.base_url, wait_until='networkidle')
-        self.assertEqual(self.page.locator('#mast-round').inner_text(), '02')
-        self.assertEqual(self.page.locator('#map-round').inner_text(), '02')
-        self.assertEqual(self.page.locator('#panel-round').inner_text(), '02')
-        self.assertEqual(self.page.evaluate("JSON.parse(localStorage.getItem('cimaexpress:round'))"), {'roundId': '02'})
-        routes = [self.page.locator('.option').nth(i).inner_text() for i in range(3)]
-        self.assertIn('Pared Rocosa', routes[0])
-        self.assertIn('Sendero del Bosque', routes[1])
-        self.assertIn('Vuelta del Valle', routes[2])
-        geometry = self.page.locator('#trails .trail').evaluate_all('elements => elements.map(path => path.getAttribute("points").split(" "))')
-        self.assertEqual([len(points) for points in geometry], [5, 8, 9])
-        self.assertEqual(len({tuple(points) for points in geometry}), 3)
-        self.assertTrue(all(set(path[1:-1]).isdisjoint(set(other[1:-1]))
-                            for index, path in enumerate(geometry)
-                            for other in geometry[index + 1:]))
-        self.assertNotIn('7 movimientos · 6 de energía', self.page.locator('#status').inner_text())
-        self.page.reload(wait_until='networkidle')
-        self.assertEqual(self.page.locator('#mast-round').inner_text(), '02')
-        self.page.get_by_label('Sendero del Bosque').check()
-        self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_role('heading', name='¡Ganaste!').wait_for()
-        self.assertEqual(self.page.evaluate("JSON.parse(localStorage.getItem('cimaexpress:round'))"), {
-            'roundId': '02', 'routeId': 'B', 'outcome': 'win',
-        })
-        self.page.reload(wait_until='networkidle')
-        self.assertEqual(self.page.locator('#dialog-round').inner_text(), '02')
-        self.assertTrue(self.page.locator('input[value="B"]').is_checked())
-        self.assertIn('7 movimientos · 6 de energía', self.page.locator('#status').inner_text())
-
-    def test_sky_has_no_grid_and_respects_reduced_motion(self):
-        self.page.emulate_media(reduced_motion='no-preference')
-        self.page.reload(wait_until='domcontentloaded')
-        sky = self.page.get_by_role('img', name='Mapa ilustrado del Chirripó', exact=False)
-        self.assertEqual(sky.locator('#grid, [fill="url(#grid)"]').count(), 0)
-        effects = sky.locator('.sky-ambient')
-        self.assertEqual(effects.count(), 3)
-        for effect in effects.all():
-            start, end = effect.evaluate('''element => {
-              const motion = element.getAnimations()[0];
-              motion.pause();
-              const timing = motion.effect.getTiming();
-              motion.currentTime = timing.delay + timing.duration * .2;
-              const start = getComputedStyle(element).transform;
-              motion.currentTime = timing.delay + timing.duration * .65;
-              return [start, getComputedStyle(element).transform];
-            }''')
-            self.assertNotEqual(start, end)
-        self.page.emulate_media(reduced_motion='reduce')
-        self.assertEqual(effects.evaluate_all('elements => elements.flatMap(e => e.getAnimations()).length'), 0)
-
-    def test_sky_loops_through_route_selection_and_verification(self):
-        self.page.emulate_media(reduced_motion='no-preference')
-        effects = self.page.locator('.sky-ambient')
-        self.assertTrue(effects.evaluate_all('''elements => elements.length === 3 && elements.every(e => {
-          const [animation] = e.getAnimations();
-          return animation?.effect.getTiming().iterations === Infinity;
-        })'''))
-        pause = self.page.get_by_role('checkbox', name='Pausar animaciones del cielo')
-        pause.focus()
-        pause.press('Space')
-        self.assertTrue(pause.is_checked())
-        self.assertTrue(effects.evaluate_all("elements => elements.every(e => e.getAnimations()[0].playState === 'paused')"))
-        pause.press('Space')
-        self.assertFalse(pause.is_checked())
-        self.page.get_by_label('Cresta Norte').check()
-        self.assertTrue(effects.evaluate_all("elements => elements.every(e => e.getAnimations()[0].playState === 'running')"))
-        self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_text('Verificando jugada simulada…').wait_for()
-        self.assertTrue(effects.evaluate_all("elements => elements.every(e => e.getAnimations()[0].playState === 'running')"))
-
-    def test_mobile_layout_has_no_horizontal_overflow_and_controls_fit(self):
-        self.page.set_viewport_size({'width': 390, 'height': 844})
-        self.page.reload(wait_until='networkidle')
+        self.assertEqual(self.page.locator('#trails .trail').count(), 3)
+        self.assertIn('Vence:', self.page.locator('#deadline').inner_text())
+        self.assertEqual(self.page.locator('#route-hint').inner_text(), 'Elegí una ruta para la ronda 1000000.')
+        self.assertEqual(self.page.evaluate('window.__calls.length'), 0)
         self.assertEqual(self.page.evaluate('document.documentElement.scrollWidth'), 390)
-        self.assertEqual(self.page.locator('.board').evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length"), 1)
-        self.assertGreaterEqual(self.page.locator('.panel .primary').bounding_box()['height'], 44)
-        self.assertLess(self.page.locator('.map').bounding_box()['y'], self.page.locator('.panel').bounding_box()['y'])
+        wallet_box = self.page.locator('#varial').bounding_box()
+        route_box = self.page.locator('.panel').bounding_box()
+        map_box = self.page.locator('.map').bounding_box()
+        self.assertLess(wallet_box['y'], route_box['y'])
+        self.assertLess(route_box['y'], map_box['y'])
+        self.assertEqual(wallet_box['width'], route_box['width'])
 
-    def test_winning_attempt_survives_reload_until_explicit_reset(self):
+    def test_desktop_keeps_wallet_and_route_cards_in_the_same_right_column(self):
+        self.open_app()
+        self.page.set_viewport_size({'width': 1280, 'height': 900})
+        self.page.reload(wait_until='networkidle')
+        wallet = self.page.locator('#varial').bounding_box()
+        routes = self.page.locator('.panel').bounding_box()
+        map_box = self.page.locator('.map').bounding_box()
+        self.assertEqual(wallet['width'], routes['width'])
+        self.assertGreater(wallet['x'], map_box['x'])
+        self.assertEqual(self.page.evaluate("document.querySelector('#varial').compareDocumentPosition(document.querySelector('#options')) & Node.DOCUMENT_POSITION_FOLLOWING"), 4)
+
+    def test_win_dialog_content_focus_and_animation(self):
+        self.open_app(); self.page.emulate_media(reduced_motion='no-preference'); self.connect()
         self.page.get_by_label('Cresta Norte').check()
         self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_role('heading', name='¡Ganaste!').wait_for()
-        self.assertIn('10 USDC simulados', self.page.locator('#result-summary').inner_text())
-        self.assertIn('No se movieron fondos', self.page.locator('#result-summary').inner_text())
-        self.page.reload(wait_until='networkidle')
-        self.assertTrue(self.page.locator('input[value="A"]').is_disabled())
-        self.assertIn('6 movimientos · 8 de energía', self.page.locator('#status').inner_text())
-        self.page.get_by_role('button', name='Reiniciar demo').click()
-        self.assertFalse(self.page.locator('input[value="A"]').is_disabled())
-        self.assertEqual(self.page.locator('#status').inner_text(), '')
+        dialog = self.page.get_by_role('dialog', name='¡Ganaste!')
+        dialog.wait_for()
+        self.assertIn('5 XLM', dialog.inner_text())
+        self.assertIn('tx-player-123', dialog.inner_text())
+        self.assertEqual(self.page.evaluate('document.activeElement.id'), 'result-primary')
+        self.assertEqual(self.page.locator('#runner').get_attribute('cy'), '62')
+        self.assertIn('visible', self.page.locator('#flag').get_attribute('class'))
+        self.assertIn('celebrate', self.page.locator('.map').get_attribute('class'))
+        self.page.get_by_role('button', name='Ver la ronda').click()
+        self.assertFalse(self.page.locator('#result-dialog').evaluate('(dialog) => dialog.open'))
+        self.page.wait_for_function("document.activeElement.id === 'route-title'")
+        self.assertEqual(self.page.evaluate("window.__calls.filter(action => action.type === 'submit').length"), 1)
 
-    def test_reload_during_verification_does_not_restore_attempt(self):
+    def test_loss_dialog_only_closes_without_retry_and_keeps_animation(self):
+        self.open_app(); self.connect()
         self.page.get_by_label('Pared Rocosa').check()
         self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_text('Verificando jugada simulada…').wait_for()
-        self.page.reload(wait_until='networkidle')
-        radio = self.page.locator('input[value="B"]')
-        self.assertTrue(radio.is_checked())
-        self.assertTrue(radio.is_disabled())
-        self.assertTrue(self.page.get_by_role('button', name='Confirmar ruta').is_disabled())
-        self.assertIn('4 movimientos · 9 de energía', self.page.locator('#status').inner_text())
+        dialog = self.page.get_by_role('dialog', name='Perdiste')
+        dialog.wait_for()
+        self.assertIn('Perdiste este intento', dialog.inner_text())
+        self.assertIn('energía', dialog.inner_text())
+        self.assertEqual(self.page.locator('#runner').get_attribute('cy'), '150')
+        self.assertNotIn('celebrate', self.page.locator('.map').get_attribute('class'))
+        self.assertFalse(dialog.get_by_role('button', name='Jugar otra vez').count())
+        self.assertEqual(dialog.get_by_role('button').count(), 1)
+        close = dialog.get_by_role('button', name='Cerrar')
+        self.assertEqual(self.page.evaluate('document.activeElement.id'), 'result-primary')
+        close.click()
+        self.assertFalse(self.page.locator('#result-dialog').evaluate('(dialog) => dialog.open'))
+        self.page.wait_for_function("document.activeElement === document.querySelector('#options input:checked')")
+        self.assertEqual(self.page.evaluate("window.__calls.filter(action => action.type === 'submit').length"), 1)
 
-    def test_keyboard_can_choose_and_submit_with_focus_in_result_dialog(self):
-        radio = self.page.locator('input[value="A"]')
-        radio.focus()
-        self.page.keyboard.press('Space')
-        self.page.keyboard.press('Tab')
-        self.page.keyboard.press('Enter')
-        self.page.get_by_role('heading', name='¡Ganaste!').wait_for()
-        self.assertEqual(self.page.evaluate('document.activeElement.id'), 'result-action')
-        self.assertTrue(self.page.locator('#result-dialog').evaluate('dialog => dialog.open'))
-
-    def test_loss_stops_at_failed_resource_and_retry_resets_demo(self):
-        self.page.get_by_label('Pared Rocosa').check()
-        self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_role('heading', name='Perdiste').wait_for()
-        self.assertIn('energía', self.page.locator('#result-summary').inner_text())
-        self.assertIn('9 de energía', self.page.locator('#status').inner_text())
-        self.page.get_by_role('button', name='Intentar de nuevo').click()
-        self.assertFalse(self.page.locator('input[value="B"]').is_disabled())
-
-    def test_varial_connection_is_separate_and_mock_game_remains_simulated(self):
-        self.assertIn('stellar testnet', self.page.locator('#varial').inner_text().lower())
-        self.assertIn('no se mueven fondos', self.page.locator('#varial [role="status"]').inner_text())
-        self.page.get_by_role('button', name='Conectar Varial Testnet').click()
-        self.page.wait_for_function("document.querySelector('#varial [role=status]').textContent !== 'Verificando Varial y la red…'")
-        self.assertIn('Varial', self.page.locator('#varial [role="status"]').inner_text())
+    def test_no_result_dialog_while_submit_is_pending_and_escape_closes_after_confirmation(self):
+        self.open_app(defer_submit=True); self.connect()
         self.page.get_by_label('Cresta Norte').check()
         self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_role('heading', name='¡Ganaste!').wait_for()
-        self.assertIn('simulados', self.page.locator('#result-summary').inner_text())
-        self.assertIn('No se movieron fondos', self.page.locator('#result-summary').inner_text())
-        self.assertTrue(self.page.locator('#varial [role="status"]').inner_text())
+        self.page.get_by_text('Confirmá una firma en Varial', exact=False).wait_for()
+        self.assertFalse(self.page.evaluate("document.querySelector('#result-dialog')?.open ?? false"))
+        self.page.evaluate('window.__releaseSubmit()')
+        dialog = self.page.get_by_role('dialog', name='¡Ganaste!')
+        dialog.wait_for()
+        self.page.keyboard.press('Escape')
+        self.assertFalse(self.page.locator('#result-dialog').evaluate('(dialog) => dialog.open'))
+        self.page.wait_for_function("document.activeElement.id === 'route-title'")
 
-    def test_storage_denial_keeps_demo_usable_and_explains_session_limit(self):
-        self.context.close()
-        self.context = self.browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
-        self.context.add_init_script('Math.random = () => 0')
-        self.context.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked') } })")
-        self.page = self.context.new_page()
-        self.page.goto(self.base_url, wait_until='networkidle')
+    def test_no_open_round_is_one_plain_sentence(self):
+        self.open_app('empty'); self.connect()
+        self.assertEqual(self.page.locator('#status').inner_text(), 'Pedile al sponsor que prepare una ronda.')
+        self.assertEqual(self.page.locator('#route-hint').inner_text(), 'Esperando que el sponsor prepare una ronda.')
+        self.assertEqual(self.page.locator('.option').count(), 0)
+
+    def test_expired_round_has_no_routes_or_offer(self):
+        self.open_app('expired'); self.connect()
+        self.assertEqual(self.page.locator('#status').inner_text(), 'La ronda venció.')
+        self.assertEqual(self.page.locator('.option').count(), 0)
+        self.assertFalse(self.page.get_by_role('button', name='Jugar otra vez').count())
+
+    def test_sponsor_single_action_bulk_funds_and_opens_a_drawn_round(self):
+        self.open_app('empty'); self.connect()
+        self.page.get_by_role('button', name='Preparar la próxima ronda').click()
+        self.page.get_by_text('Ronda de catálogo 16 abierta', exact=False).wait_for()
+        calls = self.page.evaluate('window.__calls')
+        self.assertEqual([call['type'] for call in calls], ['approve', 'fund', 'openRound'])
+        self.assertNotIn('amount', calls[0])
+        self.assertNotIn('amount', calls[1])
+        self.assertEqual(calls[2]['catalogId'], 16)
+        self.assertEqual(calls[2]['invited'], ACCOUNT)
+        self.assertIn(calls[2]['deadline'] - int(time.time()), (1799, 1800))
+        self.assertIn('ID 1000000', self.page.locator('#sponsor-status').inner_text())
+        self.assertIn('stellar.expert/explorer/testnet/contract/', self.page.locator('#sponsor-status a').get_attribute('href'))
+
+    def test_sponsor_recovery_rechecks_the_stored_hash_without_resending(self):
+        self.open_app('empty', pending_recovery=True); self.connect()
+        self.page.get_by_text('Intento pendiente: recovery-hash').wait_for()
+        self.page.get_by_role('button', name='Consultar el mismo hash').click()
+        self.page.get_by_text('Transacción recovery-hash confirmada.').wait_for()
+        self.assertEqual(self.page.evaluate('window.__recoveryChecks'), 1)
+        self.assertEqual(self.page.evaluate('window.__calls'), [])
+
+    def test_sponsor_can_forget_an_attempt_from_another_contract(self):
+        self.open_app('empty', pending_recovery=True, stale_pending=True); self.connect()
+        self.page.get_by_text('pertenece a otro contrato', exact=False).wait_for()
+        self.assertFalse(self.page.get_by_role('button', name='Consultar el mismo hash').count())
+        self.page.get_by_role('button', name='Olvidar intento anterior').click()
+        self.page.get_by_text('Intento anterior recovery-hash olvidado', exact=False).wait_for()
+        self.assertEqual(self.page.evaluate('window.__recoveryChecks'), 0)
+        self.assertEqual(self.page.evaluate('window.__calls'), [])
+
+    def test_rejected_action_surfaces_concrete_error(self):
+        self.open_app(fail_submit=True); self.connect()
         self.page.get_by_label('Cresta Norte').check()
         self.page.get_by_role('button', name='Confirmar ruta').click()
-        self.page.get_by_role('heading', name='¡Ganaste!').wait_for()
-        self.assertIn('solo se conserva en esta pestaña', self.page.locator('#status').inner_text())
-        self.assertIn('No se movieron fondos', self.page.locator('#result-summary').inner_text())
+        self.page.get_by_text('RPC rejected: unauthorized entry').wait_for()
+        self.assertEqual(self.page.evaluate("window.__calls.filter(action => action.type === 'submit').length"), 1)
 
 
 if __name__ == '__main__':

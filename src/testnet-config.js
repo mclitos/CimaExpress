@@ -14,11 +14,15 @@ export function createTestnetDeployment(input) {
   if (typeof input.prize !== 'string' || !/^[1-9][0-9]*$/.test(input.prize) || BigInt(input.prize) > MAX_I128) {
     throw new Error('El premio debe ser un entero positivo en unidades base del activo, dentro del rango i128.');
   }
+  if (typeof input.entryStake !== 'string' || !/^[1-9][0-9]*$/.test(input.entryStake) || BigInt(input.entryStake) > MAX_I128) {
+    throw new Error('La entrada debe ser un entero positivo en unidades base del activo, dentro del rango i128.');
+  }
   return Object.freeze({
     contractId: input.contractId,
     sponsor: input.sponsor,
     assetId: input.assetId,
     prize: input.prize,
+    entryStake: input.entryStake,
     networkPassphrase: TESTNET_PASSPHRASE,
     rpcUrl: TESTNET_RPC_URL,
     verified: true,

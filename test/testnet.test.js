@@ -6,7 +6,7 @@ import { createTestnetTransactions, PendingTransaction } from '../src/testnet.js
 function harness(overrides = {}) {
   const calls = [];
   const dependencies = {
-    config: { networkPassphrase: TESTNET_PASSPHRASE, rpcUrl: TESTNET_RPC_URL },
+    config: { networkPassphrase: TESTNET_PASSPHRASE, rpcUrl: TESTNET_RPC_URL, contractId: 'contract-current' },
     async build() { return { xdr: 'unsigned', hash: 'tx-hash' }; },
     async simulate() { return { ok: true }; },
     async sign() { return { hash: 'tx-hash', signed: true }; },
@@ -77,6 +77,59 @@ test('serializes concurrent sends so an in-flight action cannot be submitted twi
   assert.equal(calls.filter(call => call[0] === 'sign').length, 1);
 });
 
+test('polls a PENDING submission until the same hash confirms', async () => {
+  let reads = 0;
+  const { client, calls } = harness({
+    async getTransaction(hash) { reads++; return reads < 3 ? { status: 'NOT_FOUND', hash } : { status: 'SUCCESS', hash }; },
+    pollDelay: async () => {},
+  });
+  const result = await client.send({ type: 'start' }, 'account');
+  assert.equal(result.status, 'confirmed');
+  assert.equal(reads, 3);
+  assert.equal(calls.filter(call => call[0] === 'submit').length, 1);
+});
+
+test('FAILED clears the persisted pending entry and includes its hash', async () => {
+  const data = new Map();
+  const storage = { getItem(key) { return data.get(key) ?? null; }, setItem(key, value) { data.set(key, value); }, removeItem(key) { data.delete(key); } };
+  const { client } = harness({ storage, async getTransaction(hash) { return { status: 'FAILED', hash }; } });
+  await assert.rejects(client.send({ type: 'start' }, 'account'), error => /tx-hash/.test(error.message) && /rechazó/.test(error.message));
+  assert.equal(data.has('cimaexpress:testnet:pending:contract-current'), false);
+});
+
+test('discard requires NOT_FOUND and an expired stored attempt', async () => {
+  const data = new Map([['cimaexpress:testnet:pending:contract-current', JSON.stringify({ hash: 'tx-hash', expiresAt: 1000, contractId: 'contract-current', method: 'start' })]]);
+  const storage = { getItem(key) { return data.get(key) ?? null; }, setItem(key, value) { data.set(key, value); }, removeItem(key) { data.delete(key); } };
+  const { client } = harness({ storage, now: () => 2000, async getTransaction(hash) { return { status: 'NOT_FOUND', hash }; } });
+  assert.deepEqual(client.pending(), { hash: 'tx-hash', expiresAt: 1000, contractId: 'contract-current', method: 'start' });
+  assert.deepEqual(await client.checkPending(), { status: 'not_found', hash: 'tx-hash' });
+  assert.deepEqual(await client.discardStalePending(), { status: 'discarded', hash: 'tx-hash' });
+  assert.equal(data.has('cimaexpress:testnet:pending:contract-current'), false);
+});
+
+test('a pending hash for another contract is exposed as stale and can be explicitly forgotten', async () => {
+  const previousKey = 'cimaexpress:testnet:pending:contract-old';
+  const data = new Map([[previousKey, JSON.stringify({ hash: 'old-hash', expiresAt: 9000, contractId: 'contract-old', method: 'approve' })]]);
+  const storage = {
+    get length() { return data.size; },
+    key(index) { return [...data.keys()][index] ?? null; },
+    getItem(key) { return data.get(key) ?? null; },
+    setItem(key, value) { data.set(key, value); },
+    removeItem(key) { data.delete(key); },
+  };
+  const { client, calls } = harness({ config: { networkPassphrase: TESTNET_PASSPHRASE, rpcUrl: TESTNET_RPC_URL, contractId: 'contract-current' }, storage });
+  assert.deepEqual(client.pending(), { hash: 'old-hash', expiresAt: 9000, contractId: 'contract-old', method: 'approve', stale: true });
+  await assert.rejects(client.checkPending(), /otro contrato|no se puede confirmar/i);
+  assert.deepEqual(client.forgetStalePending(), { status: 'forgotten', hash: 'old-hash' });
+  assert.equal(data.has(previousKey), false);
+  assert.equal(calls.some(call => call[0] === 'getTransaction'), false);
+});
+
+test('broadcast transport error is preserved in the pending message', async () => {
+  const { client } = harness({ async submit() { throw new Error('RPC broadcast: ledger is full'); } });
+  await assert.rejects(client.send({ type: 'start' }, 'account'), error => /RPC broadcast: ledger is full/.test(error.message) && /tx-hash/.test(error.message));
+});
+
 test('confirmed and failed statuses resolve only for the original hash', async () => {
   const confirmed = harness({ async getTransaction(hash) { assert.equal(hash, 'tx-hash'); return { status: 'SUCCESS', hash }; } });
   assert.deepEqual(await confirmed.client.send({ type: 'start' }, async () => 'account'), { status: 'confirmed', hash: 'tx-hash', result: { status: 'SUCCESS', hash: 'tx-hash' } });
@@ -90,7 +143,7 @@ test('persists pending transaction hash and expiry metadata across adapter reloa
   const storage = { getItem(key) { return data.get(key) ?? null; }, setItem(key, value) { data.set(key, value); } };
   const { client } = harness({ storage, now: () => 1000, async submit() { throw new Error('timeout'); } });
   await assert.rejects(client.send({ type: 'fund' }, 'account'), PendingTransaction);
-  assert.deepEqual(JSON.parse(data.get('cimaexpress:testnet:pending')), { hash: 'tx-hash', expiresAt: 61000 });
+  assert.deepEqual(JSON.parse(data.get('cimaexpress:testnet:pending:contract-current')), { hash: 'tx-hash', expiresAt: 61000, contractId: 'contract-current', method: 'fund' });
   const second = harness({ storage, now: () => 2000, async getTransaction(hash) { return { status: 'NOT_FOUND', hash }; } });
   await assert.rejects(second.client.send({ type: 'fund' }, 'account'), error => error instanceof PendingTransaction && error.hash === 'tx-hash');
   await assert.rejects(second.client.confirm(), error => error instanceof PendingTransaction && error.hash === 'tx-hash');
