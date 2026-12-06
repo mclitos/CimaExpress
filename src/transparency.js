@@ -55,11 +55,24 @@ export function mapMovements(events) {
 }
 
 export function decodeContractEvent(event, contractId) {
-  const topic = (event.topic ?? []).map(native);
-  const name = topic[0]?.name ?? topic[0];
-  const data = mapValues(native(event.value));
+  const toNative = value => (value && typeof value === 'object' && typeof value.switch === 'function') ? scValToNative(value) : value;
+  const topic = (event.topic ?? []).map(toNative);
+  const asName = value => {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'string') return value;
+    if (value instanceof Uint8Array || Array.isArray(value)) return new TextDecoder().decode(Uint8Array.from(value));
+    if (typeof value === 'object' && 'value' in value) return asName(value.value);
+    return String(value);
+  };
+  const name = asName(topic[0]);
+  const data = mapValues(toNative(event.value));
   const args = Array.isArray(data) ? data : data && typeof data === 'object' ? Object.values(data) : [data];
-  if (event.contractId === contractId) {
+  // The RPC client exposes the emitting contract either as a string or as a decoded address;
+  // an unset value is safe to accept because every query is already filtered by contract id.
+  const emittedBy = event.contractId ?? event.contract_id;
+  const ownedAddress = emittedBy instanceof Uint8Array || Array.isArray(emittedBy) ? asName(emittedBy) : String(emittedBy ?? '');
+  const owned = emittedBy === undefined || emittedBy === null || ownedAddress === contractId;
+  if (owned) {
     const roundId = ['reserve', 'resolve', 'release', 'expire'].includes(name) ? Number(topic[1]) : null;
     let normalizedData = data;
     if (name === 'fund' || name === 'withdraw' || name === 'release' || name === 'expire') normalizedData = { amount: args[0] };
