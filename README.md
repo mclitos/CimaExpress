@@ -41,6 +41,8 @@ Reglas fijadas al desplegar: premio de **50 000 000 stroops** (5 XLM) y entrada 
 
 Evidencia de una ronda real: la ronda `1000000` quedó en estado `Won`, con el premio pagado a la wallet ganadora en la misma transacción de la jugada.
 
+La creación del contrato y todas sus transacciones se pueden revisar en la página del contrato en Stellar Expert, enlazada arriba. El saldo y el historial de movimientos confirmados también están en [la página de transparencia](https://mclitos.github.io/CimaExpress/transparencia.html), que los lee de Testnet sin conectar wallet.
+
 ## Ejecutar en local
 
 Requisitos: Node.js 22.12 o superior, npm y la extensión Varial con Stellar Testnet.
